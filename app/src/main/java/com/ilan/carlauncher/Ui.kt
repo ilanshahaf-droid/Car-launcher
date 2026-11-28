@@ -143,7 +143,7 @@ fun Dashboard(act: MainActivity, landscape: Boolean, openSettings: () -> Unit) {
     val needsSetup = remember(tick) { act.prefs.carAddress.isBlank() || !NotifListener.isEnabled(ctx) }
 
     val block: @Composable (Section) -> Unit = { sec ->
-        Scaled(sec.size) {
+        Scaled(if (landscape) sec.sizeL else sec.size) {
             when (sec.id) {
                 "clock" -> ClockHeader(act)
                 "nav" -> NavCard(act, openSettings)
@@ -162,31 +162,37 @@ fun Dashboard(act: MainActivity, landscape: Boolean, openSettings: () -> Unit) {
         // Clock + music share a top strip; everything else becomes equal tiles that fill the rest of the screen
         val top = visible.filter { it.id == "clock" || it.id == "media" }
         val board = visible.filterNot { it.id == "clock" || it.id == "media" }
-        BoxWithConstraints(Modifier.fillMaxSize().padding(10.dp)) {
-            val maxCols = if (maxWidth >= 900.dp) 4 else 3
-            val columns = packTiles(board, maxCols)
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (needsSetup) SetupBanner(openSettings)
-                if (top.isNotEmpty()) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    top.forEach { sec ->
-                        Box(Modifier.weight(if (sec.id == "media") 1.4f else 1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) { block(sec) }
-                    }
+        val perRow = Look.perRow.coerceIn(1, 4)
+        val rows = packRows(board, perRow)
+        Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (needsSetup) SetupBanner(openSettings)
+            if (top.isNotEmpty()) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                top.forEach { sec ->
+                    Box(Modifier.weight(if (sec.id == "media") 1.4f else 1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) { block(sec) }
                 }
-                if (columns.isNotEmpty()) Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    columns.forEach { col ->
-                        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            col.forEach { sec ->
-                                // a tile: fixed share of the column, content scrolls inside it
-                                Box(Modifier.fillMaxWidth().weight(if (sec.size == 2) 2f else 1f)
+            }
+            if (rows.isNotEmpty()) BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                // rows share the height equally; if that makes tiles too short, keep a minimum and scroll
+                val gap = 10.dp
+                val fit = (maxHeight - gap * (rows.size - 1)) / rows.size
+                val tileH = if (fit < 130.dp) 130.dp else fit
+                val scroll = fit < 130.dp
+                Column(Modifier.fillMaxSize().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+                    verticalArrangement = Arrangement.spacedBy(gap)) {
+                    rows.forEach { row ->
+                        Row(Modifier.fillMaxWidth().height(tileH), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            row.forEach { (sec, span) ->
+                                // a tile: content scrolls inside it
+                                Box(Modifier.weight(span.toFloat()).fillMaxHeight()
                                     .clip(RoundedCornerShape(24.dp)).background(CardBg)
                                     .verticalScroll(rememberScrollState())) { block(sec) }
                             }
                         }
                     }
                 }
-                if (visible.isEmpty()) Text("כל החלקים מוסתרים — אפשר להחזיר אותם בהגדרות › עיצוב", color = TextDim)
             }
+            if (visible.isEmpty()) Text("כל החלקים מוסתרים — אפשר להחזיר אותם בהגדרות › עיצוב", color = TextDim)
         }
     } else {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp),
@@ -198,24 +204,16 @@ fun Dashboard(act: MainActivity, landscape: Boolean, openSettings: () -> Unit) {
     }
 }
 
-/**
- * Packs blocks (in order) into columns of equal width. Each column holds `cap` slots;
- * a "large" block takes 2 slots. The capacity grows until everything fits in maxCols columns.
- */
-fun packTiles(list: List<Section>, maxCols: Int): List<List<Section>> {
-    if (list.isEmpty()) return emptyList()
-    var cap = 2
-    while (true) {
-        val cols = mutableListOf<MutableList<Section>>()
-        var used = cap
-        list.forEach { sec ->
-            val need = if (sec.size == 2) minOf(2, cap) else 1
-            if (used + need > cap) { cols += mutableListOf<Section>(); used = 0 }
-            cols.last() += sec; used += need
-        }
-        if (cols.size <= maxCols || cap >= list.size * 2) return cols
-        cap++
+/** Packs blocks (in order) into rows of `perRow` cells; a "large" (landscape) block spans 2 cells. Rows that are not full stretch. */
+fun packRows(list: List<Section>, perRow: Int): List<List<Pair<Section, Int>>> {
+    val rows = mutableListOf<MutableList<Pair<Section, Int>>>()
+    var used = perRow
+    list.forEach { sec ->
+        val span = if (sec.sizeL == 2) minOf(2, perRow) else 1
+        if (used + span > perRow) { rows += mutableListOf<Pair<Section, Int>>(); used = 0 }
+        rows.last() += sec to span; used += span
     }
+    return rows
 }
 
 /** Scales a whole block (text, icons, spacing) — small / normal / large. */
@@ -732,7 +730,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.5", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.6", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

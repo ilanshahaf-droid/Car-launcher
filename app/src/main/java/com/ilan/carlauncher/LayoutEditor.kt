@@ -92,7 +92,14 @@ fun LayoutEditor(act: MainActivity, landscape: Boolean, back: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 FilterChip(!Look.railLeft, { Look.railLeft = false; Look.save(ctx) }, label = { Text("ימין") })
             }
-            Text("לרוחב: שעון ומוזיקה בפס עליון, שאר החלקים בקוביות שממלאות את המסך. חלק \"גדול\" תופס קובייה כפולה בגובה.", color = TextDim, fontSize = 13.sp,
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                Text("קוביות בכל שורה:", color = TextMain, modifier = Modifier.padding(end = 8.dp))
+                (1..4).forEach { n ->
+                    FilterChip(Look.perRow == n, { Look.perRow = n; Look.save(ctx) }, label = { Text("$n", fontSize = 16.sp) })
+                    Spacer(Modifier.width(6.dp))
+                }
+            }
+            Text("שעון ומוזיקה בפס עליון; שאר החלקים בקוביות שממלאות את המסך. חלק \"גדול\" לרוחב תופס 2 קוביות.", color = TextDim, fontSize = 13.sp,
                 modifier = Modifier.padding(top = 6.dp))
         }
 
@@ -127,10 +134,17 @@ private fun SectionRow(sec: Section, first: Boolean, last: Boolean) {
             }
         }
         if (sec.visible) Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-            Text("גודל:", color = TextDim, fontSize = 13.sp)
+            Text("📱 לאורך:", color = TextDim, fontSize = 13.sp)
             listOf("קטן", "רגיל", "גדול").forEachIndexed { s, label ->
                 Spacer(Modifier.width(6.dp))
                 FilterChip(sec.size == s, { Look.update(ctx, sec.id) { it.copy(size = s) } }, label = { Text(label) })
+            }
+        }
+        if (sec.visible) Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            Text("🖥 לרוחב:", color = TextDim, fontSize = 13.sp)
+            listOf("קטן", "רגיל", "גדול").forEachIndexed { s, label ->
+                Spacer(Modifier.width(6.dp))
+                FilterChip(sec.sizeL == s, { Look.update(ctx, sec.id) { it.copy(sizeL = s) } }, label = { Text(label) })
             }
         }
     }

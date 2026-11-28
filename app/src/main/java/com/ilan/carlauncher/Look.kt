@@ -15,8 +15,8 @@ data class Palette(
     val text: Color, val dim: Color, val light: Boolean = false,
 )
 
-/** One dashboard block. size: 0 small, 1 normal, 2 large. col: 0 = first (right) column, 1 = second (left) column. */
-data class Section(val id: String, val visible: Boolean = true, val size: Int = 1, val col: Int = 0)
+/** One dashboard block. size (portrait) / sizeL (landscape): 0 small, 1 normal, 2 large. col is legacy. */
+data class Section(val id: String, val visible: Boolean = true, val size: Int = 1, val col: Int = 0, val sizeL: Int = 1)
 
 /** User-editable look & layout. Backed by Compose state so every change shows immediately. */
 object Look {
@@ -62,6 +62,8 @@ object Look {
     var accent by mutableStateOf(accents[0])
     var sections by mutableStateOf(defaultSections)
     var railLeft by mutableStateOf(true)
+    /** Landscape: tiles per row (1–4) */
+    var perRow by mutableStateOf(2)
     /** Width share of the second (left) column in landscape, 0.3..0.7 */
     var split by mutableStateOf(0.53f)
 
@@ -74,13 +76,15 @@ object Look {
         choice = sp.getString("palette", "dark") ?: "dark"
         accent = Color(sp.getInt("accent", accents[0].toArgb()))
         railLeft = sp.getBoolean("railLeft", true)
+        perRow = sp.getInt("perRow", 2).coerceIn(1, 4)
         split = sp.getFloat("split", 0.53f)
         val raw = sp.getString("sections", null)
         if (raw != null) runCatching {
             val arr = JSONArray(raw)
             val list = (0 until arr.length()).map {
                 val o = arr.getJSONObject(it)
-                Section(o.getString("id"), o.optBoolean("visible", true), o.optInt("size", 1), o.optInt("col", 0))
+                Section(o.getString("id"), o.optBoolean("visible", true), o.optInt("size", 1), o.optInt("col", 0),
+                    o.optInt("sizeL", o.optInt("size", 1)))
             }.filter { it.id in names }
             // add sections introduced in later versions
             val merged = list.toMutableList()
@@ -98,11 +102,12 @@ object Look {
 
     fun save(ctx: Context) {
         val arr = JSONArray()
-        sections.forEach { arr.put(JSONObject().put("id", it.id).put("visible", it.visible).put("size", it.size).put("col", it.col)) }
+        sections.forEach { arr.put(JSONObject().put("id", it.id).put("visible", it.visible).put("size", it.size).put("col", it.col).put("sizeL", it.sizeL)) }
         ctx.getSharedPreferences("look", Context.MODE_PRIVATE).edit()
             .putString("palette", choice)
             .putInt("accent", accent.toArgb())
             .putBoolean("railLeft", railLeft)
+            .putInt("perRow", perRow)
             .putFloat("split", split)
             .putString("sections", arr.toString())
             .apply()
@@ -134,7 +139,7 @@ object Look {
     }
 
     fun reset(ctx: Context) {
-        choice = "dark"; accent = accents[0]; sections = defaultSections; railLeft = true; split = 0.53f
+        choice = "dark"; accent = accents[0]; sections = defaultSections; railLeft = true; perRow = 2; split = 0.53f
         save(ctx)
     }
 }
