@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,12 +46,14 @@ import java.util.Date
 import java.util.Locale
 
 // ---------- palette (Android Auto-like dark) ----------
-val Bg = Color(0xFF0B0F14)
-val CardBg = Color(0xFF161B22)
-val CardBg2 = Color(0xFF1F2630)
-val TextMain = Color(0xFFF1F5F9)
-val TextDim = Color(0xFF94A3B8)
-val Accent = Color(0xFF8AB4F8)
+// Read from Look (Compose state) so changes in the design editor apply instantly
+val Bg: Color get() = Look.palette.bg
+val CardBg: Color get() = Look.palette.card
+val CardBg2: Color get() = Look.palette.card2
+val RailBg: Color get() = Look.palette.rail
+val TextMain: Color get() = Look.palette.text
+val TextDim: Color get() = Look.palette.dim
+val Accent: Color get() = Look.accent
 val Green = Color(0xFF25D366)
 val Orange = Color(0xFFFBBF24)
 val Red = Color(0xFFF87171)
@@ -57,21 +61,27 @@ val Red = Color(0xFFF87171)
 @Composable
 fun CarApp(act: MainActivity) {
     var screen by remember { mutableStateOf("home") }
-    MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = CardBg)) {
+    val scheme = if (Look.palette.light) lightColorScheme(primary = Accent, background = Bg, surface = CardBg)
+        else darkColorScheme(primary = Accent, background = Bg, surface = CardBg)
+    MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             BoxWithConstraints(Modifier.fillMaxSize().background(Bg).systemBarsPadding()) {
                 val landscape = maxWidth > maxHeight
                 val content: @Composable (Modifier) -> Unit = { m ->
                     Box(m) {
-                        if (screen == "home") Dashboard(act, landscape) { screen = "settings" }
-                        else SettingsScreen(act) { screen = "home" }
+                        when (screen) {
+                            "home" -> Dashboard(act, landscape) { screen = "settings" }
+                            "layout" -> LayoutEditor(act, landscape) { screen = "settings" }
+                            else -> SettingsScreen(act, openLayout = { screen = "layout" }) { screen = "home" }
+                        }
                     }
                 }
                 if (landscape) {
-                    // RTL row: content on the right, rail on the left (driver side in Israel)
+                    // RTL row: first child is on the right. Default rail on the left (driver side in Israel)
                     Row(Modifier.fillMaxSize()) {
+                        if (!Look.railLeft) Rail(act, vertical = true, screen) { screen = it }
                         content(Modifier.weight(1f).fillMaxHeight())
-                        Rail(act, vertical = true, screen) { screen = it }
+                        if (Look.railLeft) Rail(act, vertical = true, screen) { screen = it }
                     }
                 } else {
                     Column(Modifier.fillMaxSize()) {
@@ -100,10 +110,10 @@ fun Rail(act: MainActivity, vertical: Boolean, screen: String, go: (String) -> U
         Triple(Icons.Filled.Close, Red) { act.finishAndRemoveTask() },
     )
     val mod = if (vertical) Modifier.fillMaxHeight().width(84.dp) else Modifier.fillMaxWidth().height(76.dp)
-    Box(mod.background(Color(0xFF05080B)), contentAlignment = Alignment.Center) {
+    Box(mod.background(RailBg), contentAlignment = Alignment.Center) {
         val body: @Composable () -> Unit = {
             items.forEachIndexed { i, (icon, tint, onClick) ->
-                val selected = (i == 0 && screen == "home") || (i == 5 && screen == "settings")
+                val selected = (i == 0 && screen == "home") || (i == 5 && screen != "home")
                 Box(Modifier.size(56.dp).clip(CircleShape)
                     .background(if (selected) CardBg2 else Color.Transparent)
                     .clickable { onClick() }, contentAlignment = Alignment.Center) {
@@ -130,27 +140,49 @@ fun Dashboard(act: MainActivity, landscape: Boolean, openSettings: () -> Unit) {
     }
     val needsSetup = remember(tick) { act.prefs.carAddress.isBlank() || !NotifListener.isEnabled(ctx) }
 
-    val setup: @Composable () -> Unit = { if (needsSetup) SetupBanner(openSettings) }
-    val header: @Composable () -> Unit = { ClockHeader(act) }
-    val media: @Composable () -> Unit = { MediaCard(act) }
-    val navCard: @Composable () -> Unit = { NavCard(act, openSettings) }
-    val favs: @Composable () -> Unit = { FavoritesCard(act) }
-    val msgs: @Composable () -> Unit = { MessagesCard(act) }
-    val agendaCard: @Composable () -> Unit = { AgendaCard(act, agenda) }
+    val block: @Composable (Section) -> Unit = { sec ->
+        Scaled(sec.size) {
+            when (sec.id) {
+                "clock" -> ClockHeader(act)
+                "nav" -> NavCard(act, openSettings)
+                "favorites" -> FavoritesCard(act)
+                "media" -> MediaCard(act)
+                "messages" -> MessagesCard(act)
+                "agenda" -> AgendaCard(act, agenda)
+            }
+        }
+    }
+    val visible = Look.sections.filter { it.visible }
+    val col0 = visible.filter { it.col == 0 }
+    val col1 = visible.filter { it.col == 1 }
 
-    if (landscape) {
+    if (landscape && col0.isNotEmpty() && col1.isNotEmpty()) {
+        val sp = Look.split.coerceIn(0.3f, 0.7f)
         Row(Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) { header(); setup(); navCard(); favs() }
-            Column(Modifier.weight(1.15f).fillMaxHeight().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) { media(); msgs(); agendaCard() }
+            Column(Modifier.weight(1f - sp).fillMaxHeight().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (needsSetup) SetupBanner(openSettings)
+                col0.forEach { block(it) }
+            }
+            Column(Modifier.weight(sp).fillMaxHeight().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) { col1.forEach { block(it) } }
         }
     } else {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            header(); setup(); media(); navCard(); favs(); msgs(); agendaCard()
+            if (needsSetup) SetupBanner(openSettings)
+            (col0 + col1).forEach { block(it) }
+            if (visible.isEmpty()) Text("כל החלקים מוסתרים — אפשר להחזיר אותם בהגדרות › עיצוב", color = TextDim)
         }
     }
+}
+
+/** Scales a whole block (text, icons, spacing) — small / normal / large. */
+@Composable
+fun Scaled(size: Int, content: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    val f = when (size) { 0 -> 0.82f; 2 -> 1.22f; else -> 1f }
+    CompositionLocalProvider(LocalDensity provides Density(d.density * f, d.fontScale)) { content() }
 }
 
 @Composable
@@ -233,7 +265,7 @@ fun MediaCard(act: MainActivity) {
             Box(Modifier.size(76.dp).clip(RoundedCornerShape(14.dp)).background(CardBg2), contentAlignment = Alignment.Center) {
                 val art = m?.art
                 if (art != null) Image(art.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                else Text("♪", color = Green, fontSize = 34.sp)
+                else Text("♪", color = Accent, fontSize = 34.sp)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -247,7 +279,7 @@ fun MediaCard(act: MainActivity) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 RoundBtn(56.dp, CardBg2, { NotifListener.prev() }) { MediaGlyph(MIcon.Prev, TextMain, 30.dp) }
-                RoundBtn(72.dp, Green, {
+                RoundBtn(72.dp, Accent, {
                     when {
                         m == null -> { if (!enabled) act.openNotificationAccess() else act.openApp("com.spotify.music") }
                         m.playing -> NotifListener.pause()
@@ -438,7 +470,7 @@ fun AgendaCard(act: MainActivity, items: List<AgendaItem>) {
 
 @SuppressLint("MissingPermission")
 @Composable
-fun SettingsScreen(act: MainActivity, back: () -> Unit) {
+fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) {
     val ctx = LocalContext.current
     val p = act.prefs
     val tick = act.refreshTick
@@ -463,6 +495,16 @@ fun SettingsScreen(act: MainActivity, back: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = back) { Icon(Icons.Filled.ArrowBack, null, tint = TextMain) }
             Text("הגדרות", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+        }
+
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(CardBg).clickable { openLayout() }.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("🎨", fontSize = 26.sp); Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("עיצוב ופריסת המסך", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("צבעים, סדר החלקים, גודל ומיקום", color = TextDim, fontSize = 13.sp)
+            }
+            Icon(Icons.Filled.KeyboardArrowLeft, null, tint = TextDim)
         }
 
         CarCard(title = "הרשאות") {
@@ -520,7 +562,7 @@ fun SettingsScreen(act: MainActivity, back: () -> Unit) {
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.0", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.1", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

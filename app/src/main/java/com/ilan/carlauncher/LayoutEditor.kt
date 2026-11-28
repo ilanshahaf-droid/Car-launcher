@@ -1,0 +1,163 @@
+package com.ilan.carlauncher
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** "עיצוב ופריסת המסך" — colours, block order, size, column, with a live miniature preview. */
+@Composable
+fun LayoutEditor(act: MainActivity, landscape: Boolean, back: () -> Unit) {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = back) { Icon(Icons.Filled.ArrowBack, null, tint = TextMain) }
+            Text("עיצוב ופריסת המסך", color = TextMain, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        }
+
+        CarCard(title = "תצוגה מקדימה (מתעדכנת מיד)") { MiniPreview(act, landscape) }
+
+        CarCard(title = "ערכת צבעים") {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Look.palettes.forEach { p ->
+                    val sel = Look.palette.name == p.name
+                    Column(Modifier.clip(RoundedCornerShape(14.dp))
+                        .border(2.dp, if (sel) Accent else Color.Transparent, RoundedCornerShape(14.dp))
+                        .clickable { Look.palette = p; Look.save(ctx) }.padding(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(width = 64.dp, height = 44.dp).clip(RoundedCornerShape(10.dp)).background(p.bg).padding(6.dp)) {
+                            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(p.card))
+                        }
+                        Text(p.label, color = TextMain, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
+        }
+
+        CarCard(title = "צבע הדגשה") {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Look.accents.forEach { c ->
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(c)
+                        .border(3.dp, if (Look.accent == c) TextMain else Color.Transparent, CircleShape)
+                        .clickable { Look.accent = c; Look.save(ctx) }, contentAlignment = Alignment.Center) {
+                        if (Look.accent == c) Icon(Icons.Filled.Check, null, tint = Color(0xFF0B0F14))
+                    }
+                }
+            }
+        }
+
+        CarCard(title = "מסך לרוחב") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("צד סרגל הכפתורים:", color = TextMain, modifier = Modifier.padding(end = 8.dp))
+                FilterChip(Look.railLeft, { Look.railLeft = true; Look.save(ctx) }, label = { Text("שמאל") })
+                Spacer(Modifier.width(8.dp))
+                FilterChip(!Look.railLeft, { Look.railLeft = false; Look.save(ctx) }, label = { Text("ימין") })
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("רוחב העמודות", color = TextMain)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("ימנית", color = TextDim, fontSize = 13.sp)
+                Slider(Look.split, { Look.split = it }, valueRange = 0.3f..0.7f,
+                    onValueChangeFinished = { Look.save(ctx) }, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+                Text("שמאלית", color = TextDim, fontSize = 13.sp)
+            }
+        }
+
+        listOf(0, 1).forEach { col ->
+            val secs = Look.sections.filter { it.col == col }
+            CarCard(title = if (col == 0) "עמודה ימנית (ולאורך: למעלה)" else "עמודה שמאלית (ולאורך: למטה)") {
+                if (secs.isEmpty()) Text("אין כאן חלקים", color = TextDim, fontSize = 14.sp)
+                secs.forEachIndexed { i, sec ->
+                    if (i > 0) HorizontalDivider(color = CardBg2, modifier = Modifier.padding(vertical = 6.dp))
+                    SectionRow(sec, first = i == 0, last = i == secs.lastIndex)
+                }
+            }
+        }
+
+        OutlinedButton(onClick = { Look.reset(ctx) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            Text("איפוס לברירת המחדל", color = TextDim)
+        }
+    }
+}
+
+@Composable
+private fun SectionRow(sec: Section, first: Boolean, last: Boolean) {
+    val ctx = LocalContext.current
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(sec.visible, { v -> Look.update(ctx, sec.id) { it.copy(visible = v) } })
+            Spacer(Modifier.width(10.dp))
+            Text(Look.names[sec.id] ?: sec.id, color = if (sec.visible) TextMain else TextDim, fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            IconButton(onClick = { Look.move(ctx, sec.id, -1) }, enabled = !first) {
+                Icon(Icons.Filled.KeyboardArrowUp, "למעלה", tint = if (first) CardBg2 else TextMain)
+            }
+            IconButton(onClick = { Look.move(ctx, sec.id, 1) }, enabled = !last) {
+                Icon(Icons.Filled.KeyboardArrowDown, "למטה", tint = if (last) CardBg2 else TextMain)
+            }
+        }
+        if (sec.visible) Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            Text("גודל:", color = TextDim, fontSize = 13.sp)
+            listOf("קטן", "רגיל", "גדול").forEachIndexed { s, label ->
+                Spacer(Modifier.width(6.dp))
+                FilterChip(sec.size == s, { Look.update(ctx, sec.id) { it.copy(size = s) } }, label = { Text(label) })
+            }
+            Spacer(Modifier.width(14.dp))
+            Text("עמודה:", color = TextDim, fontSize = 13.sp)
+            Spacer(Modifier.width(6.dp))
+            FilterChip(sec.col == 0, { Look.setCol(ctx, sec.id, 0) }, label = { Text("ימין") })
+            Spacer(Modifier.width(6.dp))
+            FilterChip(sec.col == 1, { Look.setCol(ctx, sec.id, 1) }, label = { Text("שמאל") })
+        }
+    }
+}
+
+/** The real dashboard drawn at full size, scaled down to fit, touches blocked. */
+@Composable
+private fun MiniPreview(act: MainActivity, landscape: Boolean) {
+    val w = if (landscape) 800f else 380f
+    val h = if (landscape) 380f else 760f
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        val scale = minOf(maxWidth.value / w, (if (landscape) 320f else 340f) / h)
+        Box(Modifier.size((w * scale).dp, (h * scale).dp).clip(RoundedCornerShape(12.dp)).clipToBounds()) {
+            Box(Modifier.requiredSize(w.dp, h.dp).graphicsLayer {
+                scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0.5f, 0.5f)
+            }.background(Bg)) {
+                if (landscape) Row(Modifier.fillMaxSize()) {
+                    if (!Look.railLeft) Rail(act, vertical = true, "home") {}
+                    Box(Modifier.weight(1f).fillMaxHeight()) { Dashboard(act, true) {} }
+                    if (Look.railLeft) Rail(act, vertical = true, "home") {}
+                } else Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f).fillMaxWidth()) { Dashboard(act, false) {} }
+                    Rail(act, vertical = false, "home") {}
+                }
+            }
+            // block touches on the miniature
+            Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {})
+        }
+    }
+}
