@@ -727,11 +727,13 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             TextButton(onClick = { act.addFavorite() }) { Text("+ הוסף איש קשר", fontSize = 16.sp) }
         }
 
+        GatesCard(act)
+
         CarCard(title = "כללי") {
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.7", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.8", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
@@ -751,4 +753,81 @@ fun ToggleRow(label: String, value: Boolean, set: (Boolean) -> Unit) {
         Text(label, color = TextMain, fontSize = 16.sp, modifier = Modifier.weight(1f))
         Switch(value, set)
     }
+}
+
+// ---------- gates near me (PalGate without auto-open) ----------
+
+@Composable
+fun GatesCard(act: MainActivity) {
+    val ctx = LocalContext.current
+    var enabled by remember { mutableStateOf(GateStore.enabled(ctx)) }
+    var adding by remember { mutableStateOf<String?>(null) }   // "here" | "address" | null
+    var name by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val locOk = remember(act.refreshTick) { ctx.hasPerm(android.Manifest.permission.ACCESS_FINE_LOCATION) }
+
+    CarCard(title = "שערים – פלגייט נפתחת כשמתקרבים") {
+        Text("לשערים בלי פתיחה אוטומטית: כשמגיעים לטווח, פלגייט עולה על המסך ומושמעת הודעה. נשאר רק ללחוץ על השער.",
+            color = TextDim, fontSize = 13.sp)
+        ToggleRow("פעיל", enabled) { enabled = it; GateStore.setEnabled(ctx, it); GateWatchService.start(ctx) }
+        if (!locOk) PermRow("גישה למיקום", false) { act.requestRuntimePerms() }
+        act.gates.forEachIndexed { i, g ->
+            if (i > 0) HorizontalDivider(color = CardBg2, modifier = Modifier.padding(vertical = 4.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("🔒", fontSize = 20.sp); Spacer(Modifier.width(8.dp))
+                Text(g.name, color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                IconButton(onClick = { act.saveGates(act.gates.filterIndexed { j, _ -> j != i }) }) {
+                    Icon(Icons.Filled.Delete, null, tint = Red)
+                }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                Text("טווח:", color = TextDim, fontSize = 13.sp)
+                listOf(100, 150, 250, 400).forEach { r ->
+                    Spacer(Modifier.width(6.dp))
+                    FilterChip(g.radius == r, {
+                        act.saveGates(act.gates.mapIndexed { j, x -> if (j == i) x.copy(radius = r) else x })
+                    }, label = { Text("$r מ׳") })
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { adding = "here"; name = ""; error = null }, enabled = locOk) { Text("📍 הוסף כאן") }
+            OutlinedButton(onClick = { adding = "address"; name = ""; address = ""; error = null }) { Text("🏠 הוסף לפי כתובת") }
+        }
+    }
+
+    val mode = adding ?: return
+    AlertDialog(
+        onDismissRequest = { if (!busy) adding = null },
+        containerColor = CardBg,
+        title = { Text(if (mode == "here") "שער במיקום הנוכחי" else "שער לפי כתובת", color = TextMain) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (mode == "here") Text("עמוד ליד השער ותן לו שם.", color = TextDim, fontSize = 14.sp)
+                OutlinedTextField(name, { name = it }, label = { Text("שם השער") }, singleLine = true)
+                if (mode == "address") OutlinedTextField(address, { address = it }, label = { Text("כתובת (רחוב, מספר, עיר)") }, singleLine = true)
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                error?.let { Text(it, color = Red, fontSize = 14.sp) }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy && name.isNotBlank() && (mode == "here" || address.isNotBlank()), onClick = {
+                busy = true; error = null
+                val n = name.trim()
+                if (mode == "here") currentLocation(ctx) { loc ->
+                    busy = false
+                    if (loc == null) error = "לא התקבל מיקום – בדוק שה-GPS דולק"
+                    else { act.saveGates(act.gates + Gate(n, loc.latitude, loc.longitude)); adding = null }
+                } else geocode(ctx, address.trim()) { lat, lon ->
+                    busy = false
+                    if (lat == null || lon == null) error = "הכתובת לא נמצאה"
+                    else { act.saveGates(act.gates + Gate(n, lat, lon)); adding = null }
+                }
+            }) { Text("שמור") }
+        },
+        dismissButton = { TextButton(onClick = { adding = null }, enabled = !busy) { Text("ביטול") } },
+    )
 }

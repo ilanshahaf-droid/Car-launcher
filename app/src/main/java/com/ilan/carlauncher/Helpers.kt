@@ -37,6 +37,7 @@ class CarBtReceiver : BroadcastReceiver() {
             BluetoothDevice.ACTION_ACL_CONNECTED -> if (prefs.autoLaunch) Launch.start(ctx)
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                 Launch.cancelNotice(ctx)
+                GateWatchService.stop(ctx)
                 if (prefs.closeOnDisconnect) ctx.sendBroadcast(Intent(ACTION_CLOSE).setPackage(ctx.packageName))
             }
         }

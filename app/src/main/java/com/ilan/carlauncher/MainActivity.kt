@@ -34,6 +34,13 @@ class MainActivity : ComponentActivity() {
     /** Bumped on resume / after permission changes so the UI re-reads statuses. */
     var refreshTick by mutableIntStateOf(0)
     var favorites by mutableStateOf<List<Favorite>>(emptyList())
+    var gates by mutableStateOf<List<Gate>>(emptyList())
+
+    fun saveGates(list: List<Gate>) {
+        gates = list
+        GateStore.save(this, list)
+        GateWatchService.start(this)   // (re)starts with the new list, or stops if empty
+    }
 
     /** Message being replied to + recognised text waiting for confirmation. */
     var replyTarget by mutableStateOf<Msg?>(null)
@@ -76,6 +83,7 @@ class MainActivity : ComponentActivity() {
         prefs = Prefs(this)
         favorites = prefs.favorites
         Look.load(this)
+        gates = GateStore.load(this)
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
         applyScreenOn()
         ContextCompat.registerReceiver(this, closeReceiver, IntentFilter(ACTION_CLOSE), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -88,10 +96,11 @@ class MainActivity : ComponentActivity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    override fun onResume() { super.onResume(); visible = true; refreshTick++; Launch.cancelNotice(this) }
+    override fun onResume() { super.onResume(); visible = true; refreshTick++; Launch.cancelNotice(this); GateWatchService.start(this) }
     override fun onPause() { super.onPause(); visible = false }
     override fun onDestroy() {
         runCatching { unregisterReceiver(closeReceiver) }
+        if (isFinishing) GateWatchService.stop(this)
         Speaker.stop()
         super.onDestroy()
     }
@@ -99,7 +108,8 @@ class MainActivity : ComponentActivity() {
     // ---------- actions used by the UI ----------
 
     fun requestRuntimePerms() {
-        val list = mutableListOf(Manifest.permission.READ_CALENDAR, Manifest.permission.CALL_PHONE)
+        val list = mutableListOf(Manifest.permission.READ_CALENDAR, Manifest.permission.CALL_PHONE,
+            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         if (Build.VERSION.SDK_INT >= 31) list += Manifest.permission.BLUETOOTH_CONNECT
         if (Build.VERSION.SDK_INT >= 33) list += Manifest.permission.POST_NOTIFICATIONS
         permLauncher.launch(list.toTypedArray())
