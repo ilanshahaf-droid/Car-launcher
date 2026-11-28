@@ -1,0 +1,160 @@
+package com.ilan.carlauncher
+
+import android.Manifest
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.ContactsContract
+import android.provider.Settings
+import android.speech.RecognizerIntent
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+
+class MainActivity : ComponentActivity() {
+
+    companion object {
+        @Volatile var visible = false
+    }
+
+    lateinit var prefs: Prefs
+
+    /** Bumped on resume / after permission changes so the UI re-reads statuses. */
+    var refreshTick by mutableIntStateOf(0)
+    var favorites by mutableStateOf<List<Favorite>>(emptyList())
+
+    /** Message being replied to + recognised text waiting for confirmation. */
+    var replyTarget by mutableStateOf<Msg?>(null)
+    var replyText by mutableStateOf<String?>(null)
+
+    private val closeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { finishAndRemoveTask() }
+    }
+
+    private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        refreshTick++
+    }
+
+    private val pickContact = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val uri = res.data?.data ?: return@registerForActivityResult
+        if (res.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+        runCatching {
+            contentResolver.query(uri, arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val f = Favorite(c.getString(0) ?: "", c.getString(1) ?: "")
+                    if (f.number.isNotBlank()) {
+                        favorites = (favorites.filterNot { it.number == f.number } + f).take(8)
+                        prefs.favorites = favorites
+                    }
+                }
+            }
+        }
+    }
+
+    private val speech = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val text = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (res.resultCode == Activity.RESULT_OK && !text.isNullOrBlank()) replyText = text
+        else replyTarget = null
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+        favorites = prefs.favorites
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
+        applyScreenOn()
+        ContextCompat.registerReceiver(this, closeReceiver, IntentFilter(ACTION_CLOSE), ContextCompat.RECEIVER_NOT_EXPORTED)
+        Launch.cancelNotice(this)
+        setContent { CarApp(this) }
+    }
+
+    fun applyScreenOn() {
+        if (prefs.keepScreenOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    override fun onResume() { super.onResume(); visible = true; refreshTick++; Launch.cancelNotice(this) }
+    override fun onPause() { super.onPause(); visible = false }
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(closeReceiver) }
+        Speaker.stop()
+        super.onDestroy()
+    }
+
+    // ---------- actions used by the UI ----------
+
+    fun requestRuntimePerms() {
+        val list = mutableListOf(Manifest.permission.READ_CALENDAR, Manifest.permission.CALL_PHONE)
+        if (Build.VERSION.SDK_INT >= 31) list += Manifest.permission.BLUETOOTH_CONNECT
+        if (Build.VERSION.SDK_INT >= 33) list += Manifest.permission.POST_NOTIFICATIONS
+        permLauncher.launch(list.toTypedArray())
+    }
+
+    fun openNotificationAccess() = runCatching {
+        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    }
+
+    fun openOverlaySetting() = runCatching {
+        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+    }
+
+    fun addFavorite() = runCatching {
+        pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
+    }
+
+    fun removeFavorite(f: Favorite) {
+        favorites = favorites.filterNot { it == f }
+        prefs.favorites = favorites
+    }
+
+    fun startReply(m: Msg) {
+        replyTarget = m
+        replyText = null
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "he-IL")
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "תשובה ל${m.sender}")
+        runCatching { speech.launch(i) }.onFailure {
+            replyTarget = null
+            Toast.makeText(this, "זיהוי דיבור לא זמין", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun confirmReply() {
+        val m = replyTarget ?: return
+        val t = replyText ?: return
+        val ok = m.reply?.let { sendReply(this, it, t) } ?: false
+        Toast.makeText(this, if (ok) "נשלח ✓" else "השליחה נכשלה", Toast.LENGTH_SHORT).show()
+        if (ok) NotifListener.dismiss(m.key)
+        replyTarget = null; replyText = null
+    }
+
+    fun cancelReply() { replyTarget = null; replyText = null }
+
+    fun openMessage(m: Msg) {
+        val pi = m.open
+        val ok = pi != null && runCatching {
+            if (Build.VERSION.SDK_INT >= 34) {
+                val opts = android.app.ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(
+                    android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                pi.send(this, 0, null, null, null, null, opts.toBundle())
+            } else pi.send()
+            true
+        }.getOrDefault(false)
+        if (!ok) openApp(m.pkg)
+    }
+}

@@ -1,0 +1,543 @@
+package com.ilan.carlauncher
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+// ---------- palette (Android Auto-like dark) ----------
+val Bg = Color(0xFF0B0F14)
+val CardBg = Color(0xFF161B22)
+val CardBg2 = Color(0xFF1F2630)
+val TextMain = Color(0xFFF1F5F9)
+val TextDim = Color(0xFF94A3B8)
+val Accent = Color(0xFF8AB4F8)
+val Green = Color(0xFF25D366)
+val Orange = Color(0xFFFBBF24)
+val Red = Color(0xFFF87171)
+
+@Composable
+fun CarApp(act: MainActivity) {
+    var screen by remember { mutableStateOf("home") }
+    MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = CardBg)) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            BoxWithConstraints(Modifier.fillMaxSize().background(Bg).systemBarsPadding()) {
+                val landscape = maxWidth > maxHeight
+                val content: @Composable (Modifier) -> Unit = { m ->
+                    Box(m) {
+                        if (screen == "home") Dashboard(act, landscape) { screen = "settings" }
+                        else SettingsScreen(act) { screen = "home" }
+                    }
+                }
+                if (landscape) {
+                    // RTL row: content on the right, rail on the left (driver side in Israel)
+                    Row(Modifier.fillMaxSize()) {
+                        content(Modifier.weight(1f).fillMaxHeight())
+                        Rail(act, vertical = true, screen) { screen = it }
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        content(Modifier.weight(1f).fillMaxWidth())
+                        Rail(act, vertical = false, screen) { screen = it }
+                    }
+                }
+            }
+            ReplyDialog(act)
+        }
+    }
+}
+
+// ---------- side / bottom rail ----------
+
+@Composable
+fun Rail(act: MainActivity, vertical: Boolean, screen: String, go: (String) -> Unit) {
+    val nav = act.prefs.navApp
+    val items: List<Triple<ImageVector, Color, () -> Unit>> = listOf(
+        Triple(Icons.Filled.Home, Accent) { go("home") },
+        Triple(Icons.Filled.LocationOn, Color(0xFF33CCFF)) { act.openNav(nav) },
+        Triple(Icons.Filled.PlayArrow, Green) { if (!act.openApp("com.spotify.music")) act.openApp(NotifListener.media.value?.pkg ?: "") },
+        Triple(Icons.Filled.Call, Color(0xFF4ADE80)) { act.openDialer() },
+        Triple(Icons.Filled.Email, Orange) { if (!act.openApp("com.whatsapp")) act.openApp("com.ilan.messages") },
+        Triple(Icons.Filled.Settings, TextDim) { go("settings") },
+        Triple(Icons.Filled.Close, Red) { act.finishAndRemoveTask() },
+    )
+    val mod = if (vertical) Modifier.fillMaxHeight().width(84.dp) else Modifier.fillMaxWidth().height(76.dp)
+    Box(mod.background(Color(0xFF05080B)), contentAlignment = Alignment.Center) {
+        val body: @Composable () -> Unit = {
+            items.forEachIndexed { i, (icon, tint, onClick) ->
+                val selected = (i == 0 && screen == "home") || (i == 5 && screen == "settings")
+                Box(Modifier.size(56.dp).clip(CircleShape)
+                    .background(if (selected) CardBg2 else Color.Transparent)
+                    .clickable { onClick() }, contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = tint, modifier = Modifier.size(30.dp))
+                }
+            }
+        }
+        if (vertical) Column(Modifier.fillMaxHeight().padding(vertical = 8.dp), verticalArrangement = Arrangement.SpaceEvenly,
+            horizontalAlignment = Alignment.CenterHorizontally) { body() }
+        else Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically) { body() }
+    }
+}
+
+// ---------- dashboard ----------
+
+@Composable
+fun Dashboard(act: MainActivity, landscape: Boolean, openSettings: () -> Unit) {
+    val ctx = LocalContext.current
+    val tick = act.refreshTick
+    var agenda by remember { mutableStateOf<List<AgendaItem>>(emptyList()) }
+    LaunchedEffect(tick) {
+        while (true) { agenda = loadAgenda(ctx); delay(60_000) }
+    }
+    val needsSetup = remember(tick) { act.prefs.carAddress.isBlank() || !NotifListener.isEnabled(ctx) }
+
+    val setup: @Composable () -> Unit = { if (needsSetup) SetupBanner(openSettings) }
+    val header: @Composable () -> Unit = { ClockHeader(act) }
+    val media: @Composable () -> Unit = { MediaCard(act) }
+    val navCard: @Composable () -> Unit = { NavCard(act, openSettings) }
+    val favs: @Composable () -> Unit = { FavoritesCard(act) }
+    val msgs: @Composable () -> Unit = { MessagesCard(act) }
+    val agendaCard: @Composable () -> Unit = { AgendaCard(act, agenda) }
+
+    if (landscape) {
+        Row(Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) { header(); setup(); navCard(); favs() }
+            Column(Modifier.weight(1.15f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) { media(); msgs(); agendaCard() }
+        }
+    } else {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            header(); setup(); media(); navCard(); favs(); msgs(); agendaCard()
+        }
+    }
+}
+
+@Composable
+fun CarCard(modifier: Modifier = Modifier, title: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(CardBg).padding(14.dp)) {
+        if (title != null) Text(title, color = TextDim, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(bottom = 8.dp))
+        content()
+    }
+}
+
+@Composable
+fun SetupBanner(open: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF3A2A0A)).clickable { open() }.padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Warning, null, tint = Orange)
+        Spacer(Modifier.width(10.dp))
+        Text("השלם הגדרה: בחר את הרכב ואשר גישה להתראות", color = TextMain, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Icon(Icons.Filled.KeyboardArrowLeft, null, tint = TextDim)
+    }
+}
+
+@Composable
+fun ClockHeader(act: MainActivity) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    val he = Locale("he", "IL")
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(SimpleDateFormat("HH:mm", he).format(Date(now)), color = TextMain, fontSize = 52.sp, fontWeight = FontWeight.Light)
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(SimpleDateFormat("EEEE", he).format(Date(now)), color = TextMain, fontSize = 18.sp)
+            Text(SimpleDateFormat("d בMMMM", he).format(Date(now)), color = TextDim, fontSize = 15.sp)
+        }
+        Spacer(Modifier.weight(1f))
+        val car = act.prefs.carName
+        if (car.isNotBlank()) Text("🚗 $car", color = TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 140.dp))
+    }
+}
+
+// ---------- media ----------
+
+enum class MIcon { Prev, Play, Pause, Next }
+
+@Composable
+fun MediaGlyph(kind: MIcon, color: Color, size: Dp) {
+    // Drawn in LTR coordinates; media arrows are never mirrored
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width; val h = this.size.height
+        fun tri(x0: Float, x1: Float) = Path().apply { moveTo(x0, h * .2f); lineTo(x1, h * .5f); lineTo(x0, h * .8f); close() }
+        when (kind) {
+            MIcon.Play -> drawPath(tri(w * .3f, w * .8f), color)
+            MIcon.Pause -> {
+                drawRect(color, Offset(w * .28f, h * .22f), Size(w * .15f, h * .56f))
+                drawRect(color, Offset(w * .57f, h * .22f), Size(w * .15f, h * .56f))
+            }
+            MIcon.Next -> { drawPath(tri(w * .22f, w * .66f), color); drawRect(color, Offset(w * .68f, h * .2f), Size(w * .1f, h * .6f)) }
+            MIcon.Prev -> {
+                drawPath(Path().apply { moveTo(w * .78f, h * .2f); lineTo(w * .34f, h * .5f); lineTo(w * .78f, h * .8f); close() }, color)
+                drawRect(color, Offset(w * .22f, h * .2f), Size(w * .1f, h * .6f))
+            }
+        }
+    }
+}
+
+@Composable
+fun RoundBtn(size: Dp, bg: Color, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(Modifier.size(size).clip(CircleShape).background(bg).clickable { onClick() }, contentAlignment = Alignment.Center) { content() }
+}
+
+@Composable
+fun MediaCard(act: MainActivity) {
+    val media by NotifListener.media.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    val enabled = remember(act.refreshTick) { NotifListener.isEnabled(ctx) }
+    CarCard {
+        val m = media
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(76.dp).clip(RoundedCornerShape(14.dp)).background(CardBg2), contentAlignment = Alignment.Center) {
+                val art = m?.art
+                if (art != null) Image(art.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                else Text("♪", color = Green, fontSize = 34.sp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if (m != null && m.title.isNotBlank()) m.title else if (enabled) "אין מוזיקה פעילה" else "נדרשת גישה להתראות",
+                    color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(m?.artist?.takeIf { it.isNotBlank() } ?: if (m == null) "הקש לפתיחת Spotify" else "",
+                    color = TextDim, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                RoundBtn(56.dp, CardBg2, { NotifListener.prev() }) { MediaGlyph(MIcon.Prev, TextMain, 30.dp) }
+                RoundBtn(72.dp, Green, {
+                    when {
+                        m == null -> { if (!enabled) act.openNotificationAccess() else act.openApp("com.spotify.music") }
+                        m.playing -> NotifListener.pause()
+                        else -> NotifListener.play()
+                    }
+                }) { MediaGlyph(if (m?.playing == true) MIcon.Pause else MIcon.Play, Color(0xFF0B0F14), 38.dp) }
+                RoundBtn(56.dp, CardBg2, { NotifListener.next() }) { MediaGlyph(MIcon.Next, TextMain, 30.dp) }
+            }
+        }
+    }
+}
+
+// ---------- navigation ----------
+
+@Composable
+fun BigTile(label: String, sub: String, color: Color, modifier: Modifier, icon: ImageVector, onClick: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(18.dp)).background(CardBg2).clickable { onClick() }.padding(12.dp)) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(30.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(sub, color = TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+fun NavCard(act: MainActivity, openSettings: () -> Unit) {
+    val p = act.prefs
+    val home = remember(act.refreshTick) { p.homeAddress }
+    val work = remember(act.refreshTick) { p.workAddress }
+    CarCard(title = "ניווט") {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            BigTile("הביתה", home.ifBlank { "הגדר כתובת" }, Accent, Modifier.weight(1f), Icons.Filled.Home) {
+                if (home.isBlank()) openSettings() else act.navigateTo(home, p.navApp)
+            }
+            BigTile("לעבודה", work.ifBlank { "הגדר כתובת" }, Orange, Modifier.weight(1f), Icons.Filled.Build) {
+                if (work.isBlank()) openSettings() else act.navigateTo(work, p.navApp)
+            }
+            BigTile(if (p.navApp == "waze") "Waze" else "מפות", "חיפוש יעד", Color(0xFF33CCFF), Modifier.weight(1f), Icons.Filled.LocationOn) {
+                act.openNav(p.navApp)
+            }
+        }
+    }
+}
+
+// ---------- favourites ----------
+
+val avatarColors = listOf(Color(0xFF60A5FA), Color(0xFFF472B6), Color(0xFF34D399), Color(0xFFFBBF24), Color(0xFFA78BFA), Color(0xFFF87171))
+
+@Composable
+fun Avatar(name: String, size: Dp) {
+    val c = avatarColors[(name.hashCode() and 0x7fffffff) % avatarColors.size]
+    Box(Modifier.size(size).clip(CircleShape).background(c.copy(alpha = .25f)).border(2.dp, c, CircleShape),
+        contentAlignment = Alignment.Center) {
+        Text(name.trim().take(1), color = c, fontSize = (size.value * .42f).sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun FavoritesCard(act: MainActivity) {
+    CarCard(title = "מועדפים") {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            act.favorites.forEach { f ->
+                Column(Modifier.width(72.dp).clickable { act.call(f.number) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Avatar(f.name, 60.dp)
+                    Text(f.name, color = TextMain, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+            Column(Modifier.width(72.dp).clickable { act.addFavorite() }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(60.dp).clip(CircleShape).background(CardBg2), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Add, null, tint = TextDim, modifier = Modifier.size(30.dp))
+                }
+                Text("הוסף", color = TextDim, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+}
+
+// ---------- messages ----------
+
+fun timeAgo(t: Long): String {
+    val m = ((System.currentTimeMillis() - t) / 60000).toInt()
+    return when {
+        m < 1 -> "עכשיו"
+        m < 60 -> "לפני $m ד׳"
+        else -> SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(t))
+    }
+}
+
+@Composable
+fun MessagesCard(act: MainActivity) {
+    val list by NotifListener.messages.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    CarCard(title = if (list.isEmpty()) "הודעות" else "הודעות חדשות (${list.size})") {
+        if (list.isEmpty()) {
+            Text(if (NotifListener.isEnabled(ctx)) "אין הודעות חדשות" else "אשר גישה להתראות כדי לראות הודעות WhatsApp ו-SMS",
+                color = TextDim, fontSize = 15.sp)
+        }
+        list.take(5).forEachIndexed { i, m ->
+            if (i > 0) HorizontalDivider(color = CardBg2, modifier = Modifier.padding(vertical = 6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).clickable { act.openMessage(m) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val wa = m.pkg.startsWith("com.whatsapp")
+                        Box(Modifier.clip(RoundedCornerShape(6.dp)).background(if (wa) Green.copy(alpha = .2f) else Orange.copy(alpha = .2f))
+                            .padding(horizontal = 6.dp, vertical = 1.dp)) {
+                            Text(if (wa) "WhatsApp" else "SMS", color = if (wa) Green else Orange, fontSize = 11.sp)
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(m.sender, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Spacer(Modifier.width(6.dp))
+                        Text(timeAgo(m.time), color = TextDim, fontSize = 12.sp)
+                    }
+                    Text(m.text, color = TextDim, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(6.dp))
+                RoundBtn(44.dp, CardBg2, { Speaker.say(act, "${m.sender}. ${m.text}") }) { Text("🔊", fontSize = 18.sp) }
+                if (m.reply != null) {
+                    Spacer(Modifier.width(6.dp))
+                    RoundBtn(44.dp, CardBg2, { act.startReply(m) }) { Text("🎤", fontSize = 18.sp) }
+                }
+                Spacer(Modifier.width(6.dp))
+                RoundBtn(36.dp, Color.Transparent, { NotifListener.dismiss(m.key) }) {
+                    Icon(Icons.Filled.Close, null, tint = TextDim, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ReplyDialog(act: MainActivity) {
+    val m = act.replyTarget ?: return
+    val t = act.replyText ?: return
+    AlertDialog(
+        onDismissRequest = { act.cancelReply() },
+        containerColor = CardBg,
+        title = { Text("תשובה ל${m.sender}", color = TextMain) },
+        text = { Text(t, color = TextMain, fontSize = 22.sp) },
+        confirmButton = {
+            Button(onClick = { act.confirmReply() }, colors = ButtonDefaults.buttonColors(containerColor = Green)) {
+                Text("שלח", color = Color.Black, fontSize = 18.sp)
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { act.startReply(m) }) { Text("הקלט שוב", fontSize = 16.sp) }
+                TextButton(onClick = { act.cancelReply() }) { Text("ביטול", fontSize = 16.sp, color = TextDim) }
+            }
+        },
+    )
+}
+
+// ---------- agenda ----------
+
+@Composable
+fun AgendaCard(act: MainActivity, items: List<AgendaItem>) {
+    val ctx = LocalContext.current
+    val hasPerm = remember(act.refreshTick) { ctx.hasPerm(android.Manifest.permission.READ_CALENDAR) }
+    CarCard(title = "סדר יום") {
+        if (!hasPerm) Text("אשר גישה ליומן בהגדרות", color = TextDim, fontSize = 15.sp, modifier = Modifier.clickable { act.requestRuntimePerms() })
+        else if (items.isEmpty()) Text("אין עוד אירועים היום 🎉", color = TextDim, fontSize = 15.sp)
+        val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val now = System.currentTimeMillis()
+        items.forEach { e ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                val live = e.begin <= now
+                Box(Modifier.width(4.dp).height(38.dp).clip(RoundedCornerShape(2.dp)).background(if (live) Green else Accent))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f).clickable { if (!act.openApp("com.ilan.reminders")) act.openApp("com.samsung.android.calendar") }) {
+                    Text(e.title, color = TextMain, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text((if (live) "עכשיו · עד " + fmt.format(Date(e.end)) else fmt.format(Date(e.begin)) + "–" + fmt.format(Date(e.end))) +
+                        (if (e.location.isNotBlank()) " · ${e.location}" else ""),
+                        color = TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (e.location.isNotBlank()) {
+                    RoundBtn(42.dp, CardBg2, { act.navigateTo(e.location, act.prefs.navApp) }) {
+                        Icon(Icons.Filled.LocationOn, null, tint = Color(0xFF33CCFF), modifier = Modifier.size(22.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------- settings ----------
+
+@SuppressLint("MissingPermission")
+@Composable
+fun SettingsScreen(act: MainActivity, back: () -> Unit) {
+    val ctx = LocalContext.current
+    val p = act.prefs
+    val tick = act.refreshTick
+    var carAddr by remember { mutableStateOf(p.carAddress) }
+    var home by remember { mutableStateOf(p.homeAddress) }
+    var work by remember { mutableStateOf(p.workAddress) }
+    var nav by remember { mutableStateOf(p.navApp) }
+    var autoLaunch by remember { mutableStateOf(p.autoLaunch) }
+    var closeDisc by remember { mutableStateOf(p.closeOnDisconnect) }
+    var readAloud by remember { mutableStateOf(p.readAloud) }
+    var screenOn by remember { mutableStateOf(p.keepScreenOn) }
+
+    val btOk = remember(tick) { Build.VERSION.SDK_INT < 31 || ctx.hasPerm(android.Manifest.permission.BLUETOOTH_CONNECT) }
+    val bonded: List<Pair<String, String>> = remember(tick) {
+        if (!btOk) emptyList<Pair<String, String>>() else runCatching {
+            ctx.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices?.map { (it.name ?: it.address) to it.address }
+                ?.sortedBy { it.first }
+        }.getOrNull() ?: emptyList()
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = back) { Icon(Icons.Filled.ArrowBack, null, tint = TextMain) }
+            Text("הגדרות", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+        }
+
+        CarCard(title = "הרשאות") {
+            PermRow("גישה להתראות (הודעות + מוזיקה)", remember(tick) { NotifListener.isEnabled(ctx) }) { act.openNotificationAccess() }
+            PermRow("פתיחה אוטומטית (הצגה מעל אפליקציות)", remember(tick) { Settings.canDrawOverlays(ctx) }) { act.openOverlaySetting() }
+            PermRow("יומן, שיחות, בלוטות', התראות", remember(tick) {
+                ctx.hasPerm(android.Manifest.permission.READ_CALENDAR) && ctx.hasPerm(android.Manifest.permission.CALL_PHONE) && btOk
+            }) { act.requestRuntimePerms() }
+        }
+
+        CarCard(title = "הרכב (בלוטות')") {
+            if (!btOk) Text("אשר הרשאת בלוטות' כדי לבחור רכב", color = TextDim, modifier = Modifier.clickable { act.requestRuntimePerms() })
+            else if (bonded.isEmpty()) Text("אין מכשירי בלוטות' מצומדים", color = TextDim)
+            bonded.forEach { (name, addr) ->
+                Row(Modifier.fillMaxWidth().clickable {
+                    carAddr = addr; p.carAddress = addr; p.carName = name
+                }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = carAddr == addr, onClick = { carAddr = addr; p.carAddress = addr; p.carName = name })
+                    Text(name, color = TextMain, fontSize = 17.sp)
+                }
+            }
+            ToggleRow("פתח אוטומטית כשמתחברים לרכב", autoLaunch) { autoLaunch = it; p.autoLaunch = it }
+            ToggleRow("סגור כשמתנתקים מהרכב", closeDisc) { closeDisc = it; p.closeOnDisconnect = it }
+        }
+
+        CarCard(title = "ניווט") {
+            OutlinedTextField(home, { home = it; p.homeAddress = it }, label = { Text("כתובת הבית") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(work, { work = it; p.workAddress = it }, label = { Text("כתובת העבודה") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("אפליקציית ניווט:", color = TextMain, modifier = Modifier.padding(end = 8.dp))
+                FilterChip(nav == "waze", { nav = "waze"; p.navApp = "waze" }, label = { Text("Waze") })
+                Spacer(Modifier.width(8.dp))
+                FilterChip(nav == "maps", { nav = "maps"; p.navApp = "maps" }, label = { Text("Google Maps") })
+            }
+        }
+
+        CarCard(title = "מועדפים") {
+            if (act.favorites.isEmpty()) Text("עוד לא נוספו אנשי קשר", color = TextDim)
+            act.favorites.forEach { f ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(f.name, 38.dp); Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(f.name, color = TextMain, fontSize = 16.sp)
+                        Text(f.number, color = TextDim, fontSize = 13.sp)
+                    }
+                    IconButton(onClick = { act.removeFavorite(f) }) { Icon(Icons.Filled.Delete, null, tint = Red) }
+                }
+            }
+            TextButton(onClick = { act.addFavorite() }) { Text("+ הוסף איש קשר", fontSize = 16.sp) }
+        }
+
+        CarCard(title = "כללי") {
+            ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
+            ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
+        }
+        Text("מצב נהיגה · גרסה 1.0", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+    }
+}
+
+@Composable
+fun PermRow(label: String, ok: Boolean, fix: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = !ok) { fix() }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (ok) "✓" else "✗", color = if (ok) Green else Red, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(10.dp))
+        Text(label, color = TextMain, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        if (!ok) Text("אשר", color = Accent, fontSize = 15.sp)
+    }
+}
+
+@Composable
+fun ToggleRow(label: String, value: Boolean, set: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = TextMain, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        Switch(value, set)
+    }
+}

@@ -1,0 +1,171 @@
+package com.ilan.carlauncher
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.bluetooth.BluetoothDevice
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.CalendarContract
+import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import java.util.Calendar
+import java.util.Locale
+
+const val ACTION_CLOSE = "com.ilan.carlauncher.CLOSE"
+
+fun Context.hasPerm(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+
+/** Starts / closes the launcher when the chosen car Bluetooth device connects / disconnects. */
+class CarBtReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val prefs = Prefs(ctx)
+        if (prefs.carAddress.isBlank()) return
+        @Suppress("DEPRECATION")
+        val dev: BluetoothDevice? = if (Build.VERSION.SDK_INT >= 33)
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        else intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+        if (dev?.address != prefs.carAddress) return
+        when (intent.action) {
+            BluetoothDevice.ACTION_ACL_CONNECTED -> if (prefs.autoLaunch) Launch.start(ctx)
+            BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                Launch.cancelNotice(ctx)
+                if (prefs.closeOnDisconnect) ctx.sendBroadcast(Intent(ACTION_CLOSE).setPackage(ctx.packageName))
+            }
+        }
+    }
+}
+
+object Launch {
+    private const val CH = "drive"
+    private const val ID = 7
+
+    fun mainIntent(ctx: Context) = Intent(ctx, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+
+    /** Background start: direct if "display over other apps" is allowed, otherwise a full-screen notification. */
+    fun start(ctx: Context) {
+        if (Settings.canDrawOverlays(ctx)) {
+            runCatching { ctx.startActivity(mainIntent(ctx)); return }
+        }
+        notice(ctx)
+    }
+
+    private fun notice(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(NotificationChannel(CH, "התחלת נסיעה", NotificationManager.IMPORTANCE_HIGH))
+        }
+        val pi = PendingIntent.getActivity(ctx, 0, mainIntent(ctx),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(ctx, CH)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("מחובר לרכב 🚗")
+            .setContentText("הקש כדי לפתוח את מצב נהיגה")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            .setContentIntent(pi)
+            .setFullScreenIntent(pi, true)
+            .setAutoCancel(true)
+            .build()
+        if (Build.VERSION.SDK_INT < 33 || ctx.hasPerm(Manifest.permission.POST_NOTIFICATIONS)) nm.notify(ID, n)
+    }
+
+    fun cancelNotice(ctx: Context) = ctx.getSystemService(NotificationManager::class.java).cancel(ID)
+}
+
+/** Hebrew text-to-speech, lazily initialised. */
+object Speaker {
+    private var tts: TextToSpeech? = null
+    private var ready = false
+    private val pending = mutableListOf<String>()
+
+    fun say(ctx: Context, text: String) {
+        if (tts == null) {
+            tts = TextToSpeech(ctx.applicationContext) { status ->
+                ready = status == TextToSpeech.SUCCESS
+                if (ready) {
+                    tts?.language = Locale("he", "IL")
+                    pending.forEach { speakNow(it) }
+                }
+                pending.clear()
+            }
+        }
+        if (ready) speakNow(text) else pending += text
+    }
+
+    private fun speakNow(t: String) {
+        tts?.speak(t, TextToSpeech.QUEUE_ADD, null, t.hashCode().toString())
+    }
+
+    fun stop() = tts?.stop()
+}
+
+data class AgendaItem(val title: String, val begin: Long, val end: Long, val allDay: Boolean, val location: String)
+
+/** Remaining calendar events for today (and early tomorrow), from the device calendar. */
+fun loadAgenda(ctx: Context): List<AgendaItem> {
+    if (!ctx.hasPerm(Manifest.permission.READ_CALENDAR)) return emptyList()
+    val now = System.currentTimeMillis()
+    val end = Calendar.getInstance().apply {
+        add(Calendar.DAY_OF_YEAR, 1); set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0)
+    }.timeInMillis
+    val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
+        android.content.ContentUris.appendId(it, now - 6 * 3600_000L)
+        android.content.ContentUris.appendId(it, end)
+    }.build()
+    val out = mutableListOf<AgendaItem>()
+    runCatching {
+        ctx.contentResolver.query(uri,
+            arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END,
+                CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_LOCATION),
+            null, null, CalendarContract.Instances.BEGIN + " ASC")?.use { c ->
+            while (c.moveToNext()) {
+                val item = AgendaItem(c.getString(0) ?: "", c.getLong(1), c.getLong(2), c.getInt(3) == 1, c.getString(4) ?: "")
+                if (item.end > now && !item.allDay) out += item
+            }
+        }
+    }
+    return out.take(6)
+}
+
+// ---------- launching other apps ----------
+
+fun Context.openApp(pkg: String): Boolean {
+    val i = packageManager.getLaunchIntentForPackage(pkg) ?: return false
+    startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true
+}
+
+fun Context.installed(pkg: String) = packageManager.getLaunchIntentForPackage(pkg) != null
+
+fun Context.navigateTo(address: String, app: String) {
+    val q = Uri.encode(address)
+    val i = if (app == "waze" && installed("com.waze"))
+        Intent(Intent.ACTION_VIEW, Uri.parse("https://waze.com/ul?q=$q&navigate=yes")).setPackage("com.waze")
+    else Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$q")).setPackage("com.google.android.apps.maps")
+    runCatching { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        .onFailure { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$q")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+}
+
+fun Context.openNav(app: String) {
+    if (app == "waze" && openApp("com.waze")) return
+    if (openApp("com.google.android.apps.maps")) return
+    openApp("com.waze")
+}
+
+fun Context.call(number: String) {
+    val uri = Uri.parse("tel:" + Uri.encode(number))
+    val i = if (hasPerm(Manifest.permission.CALL_PHONE)) Intent(Intent.ACTION_CALL, uri) else Intent(Intent.ACTION_DIAL, uri)
+    runCatching { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+fun Context.openDialer() {
+    runCatching { startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
