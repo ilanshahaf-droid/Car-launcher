@@ -82,8 +82,11 @@ class GateWatchService : Service(), LocationListener {
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("מצב נהיגה · מעקב שערים פעיל")
             .setContentIntent(open).setOngoing(true).build()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-        else startForeground(ID, n)
+        val ok = runCatching {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            else startForeground(ID, n)
+        }.isSuccess
+        if (!ok) { stopSelf(); return START_NOT_STICKY }   // e.g. not allowed from background
 
         gates = GateStore.load(this)
         if (gates.isEmpty() || !hasPerm(Manifest.permission.ACCESS_FINE_LOCATION)) { stopSelf(); return START_NOT_STICKY }
@@ -92,7 +95,7 @@ class GateWatchService : Service(), LocationListener {
         listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).forEach { p ->
             runCatching { if (lm.isProviderEnabled(p)) lm.requestLocationUpdates(p, 4000L, 10f, this, Looper.getMainLooper()) }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onLocationChanged(loc: Location) {
