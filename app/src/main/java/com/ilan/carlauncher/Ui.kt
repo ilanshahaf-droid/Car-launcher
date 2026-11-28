@@ -105,7 +105,8 @@ fun Rail(act: MainActivity, vertical: Boolean, screen: String, go: (String) -> U
         Triple(Icons.Filled.LocationOn, Color(0xFF33CCFF)) { act.openNav(nav) },
         Triple(Icons.Filled.PlayArrow, Green) { if (!act.openApp("com.spotify.music")) act.openApp(NotifListener.media.value?.pkg ?: "") },
         Triple(Icons.Filled.Call, Color(0xFF4ADE80)) { act.openDialer() },
-        Triple(Icons.Filled.Email, Orange) { if (!act.openApp("com.whatsapp")) act.openApp("com.ilan.messages") },
+        Triple(Icons.Filled.Send, WaGreen) { if (!act.openApp("com.whatsapp")) act.openApp("com.whatsapp.w4b") },
+        Triple(Icons.Filled.Email, Orange) { if (!act.openApp("com.ilan.messages")) act.openApp("com.samsung.android.messaging") },
         Triple(Icons.Filled.Settings, TextDim) { go("settings") },
         Triple(Icons.Filled.Close, Red) { act.finishAndRemoveTask() },
     )
@@ -113,7 +114,7 @@ fun Rail(act: MainActivity, vertical: Boolean, screen: String, go: (String) -> U
     Box(mod.background(RailBg), contentAlignment = Alignment.Center) {
         val body: @Composable () -> Unit = {
             items.forEachIndexed { i, (icon, tint, onClick) ->
-                val selected = (i == 0 && screen == "home") || (i == 5 && screen != "home")
+                val selected = (i == 0 && screen == "home") || (i == items.size - 2 && screen != "home")
                 Box(Modifier.size(56.dp).clip(CircleShape)
                     .background(if (selected) CardBg2 else Color.Transparent)
                     .clickable { onClick() }, contentAlignment = Alignment.Center) {
@@ -147,6 +148,7 @@ fun Dashboard(act: MainActivity, landscape: Boolean, openSettings: () -> Unit) {
                 "nav" -> NavCard(act, openSettings)
                 "favorites" -> FavoritesCard(act)
                 "media" -> MediaCard(act)
+                "whatsapp" -> WhatsAppCard(act)
                 "messages" -> MessagesCard(act)
                 "agenda" -> AgendaCard(act, agenda)
             }
@@ -371,11 +373,12 @@ fun timeAgo(t: Long): String {
 
 @Composable
 fun MessagesCard(act: MainActivity) {
-    val list by NotifListener.messages.collectAsStateWithLifecycle()
+    val all by NotifListener.messages.collectAsStateWithLifecycle()
+    val list = all.filterNot { it.isWhatsApp }
     val ctx = LocalContext.current
-    CarCard(title = if (list.isEmpty()) "הודעות" else "הודעות חדשות (${list.size})") {
+    CarCard(title = if (list.isEmpty()) "הודעות SMS" else "הודעות SMS חדשות (${list.size})") {
         if (list.isEmpty()) {
-            Text(if (NotifListener.isEnabled(ctx)) "אין הודעות חדשות" else "אשר גישה להתראות כדי לראות הודעות WhatsApp ו-SMS",
+            Text(if (NotifListener.isEnabled(ctx)) "אין הודעות חדשות" else "אשר גישה להתראות כדי לראות הודעות",
                 color = TextDim, fontSize = 15.sp)
         }
         list.take(5).forEachIndexed { i, m ->
@@ -397,7 +400,7 @@ fun MessagesCard(act: MainActivity) {
                     Text(m.text, color = TextDim, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.width(6.dp))
-                RoundBtn(44.dp, CardBg2, { Speaker.say(act, "${m.sender}. ${m.text}") }) { Text("🔊", fontSize = 18.sp) }
+                RoundBtn(44.dp, CardBg2, { Speaker.say(act, m.spoken()) }) { Text("🔊", fontSize = 18.sp) }
                 if (m.reply != null) {
                     Spacer(Modifier.width(6.dp))
                     RoundBtn(44.dp, CardBg2, { act.startReply(m) }) { Text("🎤", fontSize = 18.sp) }
@@ -411,6 +414,79 @@ fun MessagesCard(act: MainActivity) {
     }
 }
 
+val WaGreen = Color(0xFF25D366)
+
+@Composable
+fun WhatsAppCard(act: MainActivity) {
+    val all by NotifListener.messages.collectAsStateWithLifecycle()
+    val list = all.filter { it.isWhatsApp }
+    val ctx = LocalContext.current
+    val total = list.sumOf { maxOf(1, it.lines.size) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(CardBg).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(26.dp).clip(CircleShape).background(WaGreen), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Call, null, tint = Color.White, modifier = Modifier.size(15.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text("וואטסאפ", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            if (total > 0) {
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.clip(RoundedCornerShape(10.dp)).background(WaGreen).padding(horizontal = 8.dp, vertical = 1.dp)) {
+                    Text("$total", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            if (list.size > 1) TextButton(onClick = { list.forEach { Speaker.say(act, it.spoken()) } }) {
+                Text("🔊 הקרא הכל", color = WaGreen, fontSize = 14.sp)
+            }
+            TextButton(onClick = { act.openApp("com.whatsapp") || act.openApp("com.whatsapp.w4b") }) {
+                Text("פתח", color = WaGreen, fontSize = 14.sp)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        if (list.isEmpty()) {
+            Text(if (NotifListener.isEnabled(ctx)) "אין הודעות וואטסאפ חדשות ✓" else "אשר \"גישה להתראות\" בהגדרות כדי לראות הודעות וואטסאפ",
+                color = TextDim, fontSize = 15.sp, modifier = Modifier.clickable(enabled = !NotifListener.isEnabled(ctx)) { act.openNotificationAccess() })
+        }
+        list.take(6).forEachIndexed { i, m ->
+            if (i > 0) HorizontalDivider(color = CardBg2, modifier = Modifier.padding(vertical = 6.dp))
+            Row(verticalAlignment = Alignment.Top) {
+                Avatar(m.chat, 46.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f).clickable { act.openMessage(m) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (m.isGroup) Text("👥 ", fontSize = 13.sp)
+                        Text(m.chat, color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Spacer(Modifier.width(6.dp))
+                        Text(timeAgo(m.time), color = WaGreen, fontSize = 12.sp)
+                        if (m.lines.size > 1) {
+                            Spacer(Modifier.width(6.dp))
+                            Box(Modifier.clip(CircleShape).background(WaGreen).padding(horizontal = 6.dp)) {
+                                Text("${m.lines.size}", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    val shown = if (m.lines.isEmpty()) listOf(m.text) else m.lines.takeLast(3)
+                    shown.forEach { line ->
+                        Text(line, color = TextDim, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        RoundBtn(44.dp, CardBg2, { Speaker.say(act, m.spoken()) }) { Text("🔊", fontSize = 18.sp) }
+                        if (m.reply != null) RoundBtn(44.dp, WaGreen.copy(alpha = .25f), { act.startReply(m) }) { Text("🎤", fontSize = 18.sp) }
+                    }
+                    RoundBtn(30.dp, Color.Transparent, { NotifListener.dismiss(m.key) }) {
+                        Icon(Icons.Filled.Close, null, tint = TextDim, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun ReplyDialog(act: MainActivity) {
     val m = act.replyTarget ?: return
@@ -418,7 +494,7 @@ fun ReplyDialog(act: MainActivity) {
     AlertDialog(
         onDismissRequest = { act.cancelReply() },
         containerColor = CardBg,
-        title = { Text("תשובה ל${m.sender}", color = TextMain) },
+        title = { Text("תשובה ל${m.chat}", color = TextMain) },
         text = { Text(t, color = TextMain, fontSize = 22.sp) },
         confirmButton = {
             Button(onClick = { act.confirmReply() }, colors = ButtonDefaults.buttonColors(containerColor = Green)) {
@@ -562,7 +638,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.1", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.2", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

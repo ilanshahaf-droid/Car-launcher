@@ -128,7 +128,7 @@ class MainActivity : ComponentActivity() {
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "he-IL")
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "תשובה ל${m.sender}")
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "תשובה ל${m.chat}")
         runCatching { speech.launch(i) }.onFailure {
             replyTarget = null
             Toast.makeText(this, "זיהוי דיבור לא זמין", Toast.LENGTH_SHORT).show()

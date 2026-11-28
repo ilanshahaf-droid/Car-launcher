@@ -35,12 +35,12 @@ object Look {
 
     val names = mapOf(
         "clock" to "שעון ותאריך", "nav" to "ניווט", "favorites" to "מועדפים",
-        "media" to "מוזיקה", "messages" to "הודעות", "agenda" to "סדר יום",
+        "media" to "מוזיקה", "whatsapp" to "וואטסאפ", "messages" to "הודעות SMS", "agenda" to "סדר יום",
     )
 
     val defaultSections = listOf(
         Section("clock", col = 0), Section("nav", col = 0), Section("favorites", col = 0),
-        Section("media", col = 1), Section("messages", col = 1), Section("agenda", col = 1),
+        Section("media", col = 1), Section("whatsapp", col = 1), Section("messages", col = 1), Section("agenda", col = 1),
     )
 
     var palette by mutableStateOf(palettes[0])
@@ -68,7 +68,15 @@ object Look {
                 Section(o.getString("id"), o.optBoolean("visible", true), o.optInt("size", 1), o.optInt("col", 0))
             }.filter { it.id in names }
             // add sections introduced in later versions
-            sections = list + defaultSections.filter { d -> list.none { it.id == d.id } }
+            val merged = list.toMutableList()
+            defaultSections.filter { d -> list.none { it.id == d.id } }.forEach { d ->
+                // put new blocks right after the block that precedes them by default
+                val before = defaultSections.getOrNull(defaultSections.indexOf(d) - 1)?.id
+                val at = merged.indexOfFirst { it.id == before }
+                val sec = if (at >= 0) d.copy(col = merged[at].col) else d
+                if (at >= 0) merged.add(at + 1, sec) else merged.add(sec)
+            }
+            sections = merged
         }
     }
 

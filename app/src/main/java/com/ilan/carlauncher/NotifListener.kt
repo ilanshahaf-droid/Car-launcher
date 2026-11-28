@@ -10,6 +10,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -25,7 +26,18 @@ data class Msg(
     val time: Long,
     val open: PendingIntent?,
     val reply: Notification.Action?,
-)
+    /** Unread lines in this conversation, oldest first ("שם: טקסט" in groups) */
+    val lines: List<String> = emptyList(),
+    val isGroup: Boolean = false,
+    val chat: String = sender,
+) {
+    val isWhatsApp get() = pkg.startsWith("com.whatsapp")
+    /** Text for reading aloud */
+    fun spoken(): String {
+        val body = (if (lines.isEmpty()) listOf(text) else lines.takeLast(5)).joinToString(". ")
+        return if (isGroup) "בקבוצה $chat. $body" else "$chat. $body"
+    }
+}
 
 data class MediaInfo(
     val pkg: String,
@@ -143,34 +155,52 @@ class NotifListener : NotificationListenerService() {
         val label = MESSAGING_PKGS[sbn.packageName] ?: return
         val n = sbn.notification
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        if (n.category == Notification.CATEGORY_CALL || n.category == Notification.CATEGORY_MISSED_CALL ||
+            n.category == Notification.CATEGORY_PROGRESS || n.category == Notification.CATEGORY_SERVICE) return
+        if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return
         val ex = n.extras
-        var sender = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
+        val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
         var text = ex.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
+        val conv = ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
+        val isGroup = ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false) || !conv.isNullOrBlank()
+        var chat = conv?.takeIf { it.isNotBlank() } ?: title
+        var sender = title
+        val lines = mutableListOf<String>()
 
-        // Prefer the last message in a MessagingStyle notification
+        @Suppress("DEPRECATION")
         val msgs = ex.getParcelableArray(Notification.EXTRA_MESSAGES)
         if (!msgs.isNullOrEmpty()) {
-            val last = msgs.last() as? android.os.Bundle
-            last?.getCharSequence("text")?.let { text = it.toString() }
-            val conv = ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
-            val who = last?.getCharSequence("sender")?.toString()
-            if (!conv.isNullOrBlank() && !who.isNullOrBlank()) sender = "$who · $conv"
-            else if (!who.isNullOrBlank()) sender = who
+            msgs.forEach { p ->
+                val b = p as? android.os.Bundle ?: return@forEach
+                val t = b.getCharSequence("text")?.toString() ?: return@forEach
+                val who = b.getCharSequence("sender")?.toString()
+                    ?: (if (Build.VERSION.SDK_INT >= 28) (b.get("sender_person") as? android.app.Person)?.name?.toString() else null)
+                lines += if (isGroup && !who.isNullOrBlank()) "$who: $t" else t
+                if (!who.isNullOrBlank()) sender = who
+            }
+            lines.lastOrNull()?.let { text = if (isGroup) it.substringAfter(": ", it) else it }
+            if (!isGroup) chat = sender.ifBlank { title }
+        } else {
+            // Older style: text lines
+            ex.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.forEach { lines += it.toString() }
         }
-        if (sender.isBlank() && text.isBlank()) return
-        // Skip WhatsApp's "checking for new messages" / backup style notifications
-        if (n.category != null && n.category != Notification.CATEGORY_MESSAGE && msgs.isNullOrEmpty()) return
+        if (chat.isBlank() && text.isBlank()) return
+        // WhatsApp's own status notifications ("Checking for new messages", backups, WhatsApp Web)
+        if (sbn.packageName.startsWith("com.whatsapp") && msgs.isNullOrEmpty() &&
+            (n.category != Notification.CATEGORY_MESSAGE || chat.equals("WhatsApp", true))) return
 
         val reply = n.actions?.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }
-        val m = Msg(sbn.key, sbn.packageName, label, sender, text, sbn.postTime, n.contentIntent, reply)
+        val m = Msg(sbn.key, sbn.packageName, label, if (isGroup) "$sender · $chat" else chat, text, sbn.postTime,
+            n.contentIntent, reply, lines.takeLast(10), isGroup, chat)
 
         val old = _messages.value
         val prev = old.firstOrNull { it.key == m.key }
-        if (prev != null && prev.text == m.text) return
-        _messages.value = (listOf(m) + old.filterNot { it.key == m.key }).sortedByDescending { it.time }.take(20)
+        if (prev != null && prev.text == m.text && prev.lines.size == m.lines.size) return
+        _messages.value = (listOf(m) + old.filterNot { it.key == m.key }).sortedByDescending { it.time }.take(30)
 
         if (announce && MainActivity.visible && Prefs(this).readAloud) {
-            Speaker.say(this, "הודעה מ$sender. $text")
+            val newLine = if (isGroup) "$sender בקבוצה $chat" else chat
+            Speaker.say(this, "הודעה מ$newLine. $text")
         }
     }
 }
