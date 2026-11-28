@@ -31,6 +31,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -389,13 +396,53 @@ fun FavoritesCard(act: MainActivity) {
         if (noPhotos) Text("📷 הקש כאן כדי להציג תמונות של אנשי הקשר", color = Accent, fontSize = 14.sp,
             modifier = Modifier.padding(bottom = 8.dp).clickable { act.requestContactsPerm() })
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            act.favorites.forEach { f ->
-                Column(Modifier.width(72.dp).clickable { act.call(f.number) }, horizontalAlignment = Alignment.CenterHorizontally) {
+            // long-press + drag to reorder
+            var dragIndex by remember { mutableIntStateOf(-1) }
+            var dragOffset by remember { mutableFloatStateOf(0f) }
+            var lastDragEnd by remember { mutableLongStateOf(0L) }
+            val stepPx = with(LocalDensity.current) { (72.dp + 14.dp).toPx() }
+            val dir = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+            val haptic = LocalHapticFeedback.current
+            act.favorites.forEachIndexed { i, f ->
+              key(f.number) {
+                val idx by rememberUpdatedState(i)
+                val dragging = i == dragIndex
+                Column(Modifier.width(72.dp)
+                    .zIndex(if (dragging) 1f else 0f)
+                    .graphicsLayer {
+                        if (dragging) { translationX = dragOffset; scaleX = 1.12f; scaleY = 1.12f; alpha = .9f }
+                    }
+                    .pointerInput(Unit) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                dragIndex = idx; dragOffset = 0f
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                dragOffset += amount.x
+                                val steps = (dragOffset * dir / stepPx).roundToInt()
+                                if (steps != 0 && dragIndex >= 0) {
+                                    val target = (dragIndex + steps).coerceIn(0, act.favorites.lastIndex)
+                                    if (target != dragIndex) {
+                                        act.moveFavorite(dragIndex, target)
+                                        dragOffset -= (target - dragIndex) * stepPx * dir
+                                        dragIndex = target
+                                    }
+                                }
+                            },
+                            onDragEnd = { dragIndex = -1; dragOffset = 0f; lastDragEnd = System.currentTimeMillis(); act.saveFavorites() },
+                            onDragCancel = { dragIndex = -1; dragOffset = 0f; lastDragEnd = System.currentTimeMillis(); act.saveFavorites() },
+                        )
+                    }
+                    .clickable { if (dragIndex < 0 && System.currentTimeMillis() - lastDragEnd > 400) act.call(f.number) },
+                    horizontalAlignment = Alignment.CenterHorizontally) {
                     val ph = remember(f.number, act.refreshTick) { contactPhoto(act, f.number) }
                     Avatar(f.name, 60.dp, ph)
                     Text(f.name, color = TextMain, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 4.dp))
                 }
+              }
             }
             Column(Modifier.width(72.dp).clickable { act.addFavorite() }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(60.dp).clip(CircleShape).background(CardBg2), contentAlignment = Alignment.Center) {
@@ -746,6 +793,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
 
         CarCard(title = "מועדפים") {
             if (act.favorites.isEmpty()) Text("עוד לא נוספו אנשי קשר", color = TextDim)
+            else Text("לשינוי הסדר: לחיצה ארוכה על איש קשר במסך הראשי וגרירה", color = TextDim, fontSize = 13.sp)
             act.favorites.forEach { f ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(f.name, 38.dp, remember(f.number, act.refreshTick) { contactPhoto(act, f.number) }); Spacer(Modifier.width(10.dp))
@@ -767,7 +815,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.9.1", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.10", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

@@ -135,6 +135,15 @@ class MainActivity : ComponentActivity() {
         pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
     }
 
+    fun moveFavorite(from: Int, to: Int) {
+        val l = favorites.toMutableList()
+        if (from !in l.indices || to !in l.indices) return
+        l.add(to, l.removeAt(from))
+        favorites = l
+    }
+
+    fun saveFavorites() { prefs.favorites = favorites }
+
     fun removeFavorite(f: Favorite) {
         favorites = favorites.filterNot { it == f }
         prefs.favorites = favorites
