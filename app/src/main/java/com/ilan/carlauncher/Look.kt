@@ -35,12 +35,12 @@ object Look {
 
     val names = mapOf(
         "clock" to "שעון ותאריך", "nav" to "ניווט", "favorites" to "מועדפים",
-        "media" to "מוזיקה", "whatsapp" to "וואטסאפ", "messages" to "הודעות SMS", "agenda" to "סדר יום",
+        "media" to "מוזיקה", "whatsapp" to "וואטסאפ", "gmail" to "מיילים (Gmail)", "messages" to "הודעות SMS", "agenda" to "סדר יום",
     )
 
     val defaultSections = listOf(
-        Section("clock", col = 0), Section("nav", col = 0), Section("favorites", col = 0),
-        Section("media", col = 1), Section("whatsapp", col = 1), Section("messages", col = 1), Section("agenda", col = 1),
+        Section("clock"), Section("media"), Section("whatsapp"), Section("gmail"),
+        Section("messages"), Section("agenda"), Section("nav"), Section("favorites"),
     )
 
     var palette by mutableStateOf(palettes[0])
@@ -76,7 +76,8 @@ object Look {
                 val sec = if (at >= 0) d.copy(col = merged[at].col) else d
                 if (at >= 0) merged.add(at + 1, sec) else merged.add(sec)
             }
-            sections = merged
+            // one ordered list (columns were dropped in v1.4): keep the visual order the user had
+            sections = (merged.filter { it.col == 0 } + merged.filter { it.col == 1 }).map { it.copy(col = 0) }
         }
     }
 
@@ -102,8 +103,8 @@ object Look {
         val l = sections.toMutableList()
         val i = l.indexOfFirst { it.id == id }
         if (i < 0) return
-        val same = l.indices.filter { l[it].col == l[i].col }
-        val j = same.getOrNull(same.indexOf(i) + delta) ?: return
+        val j = i + delta
+        if (j < 0 || j >= l.size) return
         val t = l[i]; l[i] = l[j]; l[j] = t
         sections = l
         save(ctx)

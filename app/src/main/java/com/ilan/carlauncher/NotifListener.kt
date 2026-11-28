@@ -32,9 +32,11 @@ data class Msg(
     val chat: String = sender,
 ) {
     val isWhatsApp get() = pkg.startsWith("com.whatsapp")
+    val isMail get() = pkg == "com.google.android.gm"
     /** Text for reading aloud */
     fun spoken(): String {
         val body = (if (lines.isEmpty()) listOf(text) else lines.takeLast(5)).joinToString(". ")
+        if (isMail) return "מייל מ$chat. $text. ${lines.firstOrNull() ?: ""}"
         return if (isGroup) "בקבוצה $chat. $body" else "$chat. $body"
     }
 }
@@ -60,6 +62,7 @@ class NotifListener : NotificationListenerService() {
             "com.ilan.messages" to "הודעות",
             "com.google.android.apps.messaging" to "הודעות",
             "com.samsung.android.messaging" to "הודעות",
+            "com.google.android.gm" to "Gmail",
         )
 
         private val _messages = MutableStateFlow<List<Msg>>(emptyList())
@@ -151,6 +154,29 @@ class NotifListener : NotificationListenerService() {
         if (sbn.packageName in MESSAGING_PKGS) dismiss(sbn.key)
     }
 
+    /** Gmail: title = sender, text = subject, big text = subject + snippet, sub text = account. */
+    private fun handleMail(sbn: StatusBarNotification, announce: Boolean) {
+        val n = sbn.notification
+        val ex = n.extras
+        val sender = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: return
+        val subject = ex.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
+        val big = ex.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() ?: ""
+        val account = ex.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString() ?: ""
+        val textLines = ex.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.map { it.toString() } ?: emptyList()
+        var snippet = big.removePrefix(subject).trim()
+        if (snippet.isBlank() && textLines.isNotEmpty()) snippet = textLines.take(3).joinToString("\n")
+        if (sender.isBlank() && subject.isBlank()) return
+        val m = Msg(sbn.key, sbn.packageName, account.ifBlank { "Gmail" }, sender, subject, sbn.postTime,
+            n.contentIntent, null, listOf(snippet).filter { it.isNotBlank() }, false, sender)
+        val old = _messages.value
+        val prev = old.firstOrNull { it.key == m.key }
+        if (prev != null && prev.text == m.text && prev.lines == m.lines) return
+        _messages.value = (listOf(m) + old.filterNot { it.key == m.key }).sortedByDescending { it.time }.take(40)
+        if (announce && prev == null && MainActivity.visible && Prefs(this).readAloud) {
+            Speaker.say(this, "מייל חדש מ$sender. $subject")
+        }
+    }
+
     private fun handle(sbn: StatusBarNotification, announce: Boolean) {
         val label = MESSAGING_PKGS[sbn.packageName] ?: return
         val n = sbn.notification
@@ -159,6 +185,7 @@ class NotifListener : NotificationListenerService() {
             n.category == Notification.CATEGORY_PROGRESS || n.category == Notification.CATEGORY_SERVICE) return
         if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return
         val ex = n.extras
+        if (sbn.packageName == "com.google.android.gm") { handleMail(sbn, announce); return }
         val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
         var text = ex.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
         val conv = ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()

@@ -77,24 +77,15 @@ fun LayoutEditor(act: MainActivity, landscape: Boolean, back: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 FilterChip(!Look.railLeft, { Look.railLeft = false; Look.save(ctx) }, label = { Text("ימין") })
             }
-            Spacer(Modifier.height(6.dp))
-            Text("רוחב העמודות", color = TextMain)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("ימנית", color = TextDim, fontSize = 13.sp)
-                Slider(Look.split, { Look.split = it }, valueRange = 0.3f..0.7f,
-                    onValueChangeFinished = { Look.save(ctx) }, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
-                Text("שמאלית", color = TextDim, fontSize = 13.sp)
-            }
+            Text("לרוחב החלקים מסתדרים בקוביות לכל רוחב המסך; חלק \"גדול\" תופס שורה שלמה.", color = TextDim, fontSize = 13.sp,
+                modifier = Modifier.padding(top = 6.dp))
         }
 
-        listOf(0, 1).forEach { col ->
-            val secs = Look.sections.filter { it.col == col }
-            CarCard(title = if (col == 0) "עמודה ימנית (ולאורך: למעלה)" else "עמודה שמאלית (ולאורך: למטה)") {
-                if (secs.isEmpty()) Text("אין כאן חלקים", color = TextDim, fontSize = 14.sp)
-                secs.forEachIndexed { i, sec ->
-                    if (i > 0) HorizontalDivider(color = CardBg2, modifier = Modifier.padding(vertical = 6.dp))
-                    SectionRow(sec, first = i == 0, last = i == secs.lastIndex)
-                }
+        CarCard(title = "חלקי המסך (לפי הסדר)") {
+            val secs = Look.sections
+            secs.forEachIndexed { i, sec ->
+                if (i > 0) HorizontalDivider(color = CardBg2, modifier = Modifier.padding(vertical = 6.dp))
+                SectionRow(sec, first = i == 0, last = i == secs.lastIndex)
             }
         }
 
@@ -126,12 +117,6 @@ private fun SectionRow(sec: Section, first: Boolean, last: Boolean) {
                 Spacer(Modifier.width(6.dp))
                 FilterChip(sec.size == s, { Look.update(ctx, sec.id) { it.copy(size = s) } }, label = { Text(label) })
             }
-            Spacer(Modifier.width(14.dp))
-            Text("עמודה:", color = TextDim, fontSize = 13.sp)
-            Spacer(Modifier.width(6.dp))
-            FilterChip(sec.col == 0, { Look.setCol(ctx, sec.id, 0) }, label = { Text("ימין") })
-            Spacer(Modifier.width(6.dp))
-            FilterChip(sec.col == 1, { Look.setCol(ctx, sec.id, 1) }, label = { Text("שמאל") })
         }
     }
 }
@@ -148,12 +133,12 @@ private fun MiniPreview(act: MainActivity, landscape: Boolean) {
                 scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0.5f, 0.5f)
             }.background(Bg)) {
                 if (landscape) Row(Modifier.fillMaxSize()) {
-                    if (!Look.railLeft) Rail(act, vertical = true, "home") {}
+                    if (!Look.railLeft) NavBar(act, vertical = true, "home") {}
                     Box(Modifier.weight(1f).fillMaxHeight()) { Dashboard(act, true) {} }
-                    if (Look.railLeft) Rail(act, vertical = true, "home") {}
+                    if (Look.railLeft) NavBar(act, vertical = true, "home") {}
                 } else Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f).fillMaxWidth()) { Dashboard(act, false) {} }
-                    BottomBar(act, "home") {}
+                    NavBar(act, vertical = false, "home") {}
                 }
             }
             // block touches on the miniature

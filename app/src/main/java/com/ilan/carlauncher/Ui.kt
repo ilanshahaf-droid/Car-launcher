@@ -11,6 +11,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -79,14 +83,14 @@ fun CarApp(act: MainActivity) {
                 if (landscape) {
                     // RTL row: first child is on the right. Default rail on the left (driver side in Israel)
                     Row(Modifier.fillMaxSize()) {
-                        if (!Look.railLeft) Rail(act, vertical = true, screen) { screen = it }
+                        if (!Look.railLeft) NavBar(act, vertical = true, screen) { screen = it }
                         content(Modifier.weight(1f).fillMaxHeight())
-                        if (Look.railLeft) Rail(act, vertical = true, screen) { screen = it }
+                        if (Look.railLeft) NavBar(act, vertical = true, screen) { screen = it }
                     }
                 } else {
                     Column(Modifier.fillMaxSize()) {
                         content(Modifier.weight(1f).fillMaxWidth())
-                        BottomBar(act, screen) { screen = it }
+                        NavBar(act, vertical = false, screen) { screen = it }
                     }
                 }
             }
@@ -95,43 +99,9 @@ fun CarApp(act: MainActivity) {
     }
 }
 
-// ---------- side / bottom rail ----------
-
+/** Bottom bar (portrait) or side bar (landscape): the same 4 large, labelled buttons. */
 @Composable
-fun Rail(act: MainActivity, vertical: Boolean, screen: String, go: (String) -> Unit) {
-    val nav = act.prefs.navApp
-    val items: List<Triple<ImageVector, Color, () -> Unit>> = listOf(
-        Triple(Icons.Filled.Home, Accent) { go("home") },
-        Triple(Icons.Filled.LocationOn, Color(0xFF33CCFF)) { act.openNav(nav) },
-        Triple(Icons.Filled.PlayArrow, Green) { if (!act.openApp("com.spotify.music")) act.openApp(NotifListener.media.value?.pkg ?: "") },
-        Triple(Icons.Filled.Call, Color(0xFF4ADE80)) { act.openDialer() },
-        Triple(Icons.Filled.Send, WaGreen) { if (!act.openApp("com.whatsapp")) act.openApp("com.whatsapp.w4b") },
-        Triple(Icons.Filled.Email, Orange) { if (!act.openApp("com.ilan.messages")) act.openApp("com.samsung.android.messaging") },
-        Triple(Icons.Filled.Settings, TextDim) { go("settings") },
-        Triple(Icons.Filled.Close, Red) { act.finishAndRemoveTask() },
-    )
-    val mod = if (vertical) Modifier.fillMaxHeight().width(84.dp) else Modifier.fillMaxWidth().height(76.dp)
-    Box(mod.background(RailBg), contentAlignment = Alignment.Center) {
-        val body: @Composable () -> Unit = {
-            items.forEachIndexed { i, (icon, tint, onClick) ->
-                val selected = (i == 0 && screen == "home") || (i == items.size - 2 && screen != "home")
-                Box(Modifier.size(56.dp).clip(CircleShape)
-                    .background(if (selected) CardBg2 else Color.Transparent)
-                    .clickable { onClick() }, contentAlignment = Alignment.Center) {
-                    Icon(icon, null, tint = tint, modifier = Modifier.size(30.dp))
-                }
-            }
-        }
-        if (vertical) Column(Modifier.fillMaxHeight().padding(vertical = 8.dp), verticalArrangement = Arrangement.SpaceEvenly,
-            horizontalAlignment = Alignment.CenterHorizontally) { body() }
-        else Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically) { body() }
-    }
-}
-
-/** Portrait bottom bar: 4 large, labelled buttons. */
-@Composable
-fun BottomBar(act: MainActivity, screen: String, go: (String) -> Unit) {
+fun NavBar(act: MainActivity, vertical: Boolean, screen: String, go: (String) -> Unit) {
     data class B(val label: String, val icon: ImageVector, val tint: Color, val selected: Boolean, val onClick: () -> Unit)
     val items = listOf(
         B("בית", Icons.Filled.Home, Accent, screen == "home") { go("home") },
@@ -141,17 +111,24 @@ fun BottomBar(act: MainActivity, screen: String, go: (String) -> Unit) {
             if (!act.openApp("com.spotify.music")) act.openApp(NotifListener.media.value?.pkg ?: "")
         },
     )
-    Row(Modifier.fillMaxWidth().background(RailBg).padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.forEach { b ->
-            Column(Modifier.weight(1f).height(84.dp).clip(RoundedCornerShape(20.dp))
-                .background(if (b.selected) Accent.copy(alpha = .22f) else CardBg)
-                .clickable { b.onClick() },
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Icon(b.icon, b.label, tint = b.tint, modifier = Modifier.size(38.dp))
-                Spacer(Modifier.height(4.dp))
-                Text(b.label, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            }
+    val tile: @Composable (B, Modifier) -> Unit = { b, m ->
+        Column(m.clip(RoundedCornerShape(20.dp))
+            .background(if (b.selected) Accent.copy(alpha = .22f) else CardBg)
+            .clickable { b.onClick() },
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Icon(b.icon, b.label, tint = b.tint, modifier = Modifier.size(36.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(b.label, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+    if (vertical) {
+        Column(Modifier.fillMaxHeight().width(104.dp).background(RailBg).padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items.forEach { tile(it, Modifier.weight(1f).fillMaxWidth()) }
+        }
+    } else {
+        Row(Modifier.fillMaxWidth().background(RailBg).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items.forEach { tile(it, Modifier.weight(1f).height(84.dp)) }
         }
     }
 }
@@ -176,31 +153,38 @@ fun Dashboard(act: MainActivity, landscape: Boolean, openSettings: () -> Unit) {
                 "favorites" -> FavoritesCard(act)
                 "media" -> MediaCard(act)
                 "whatsapp" -> WhatsAppCard(act)
+                "gmail" -> GmailCard(act)
                 "messages" -> MessagesCard(act)
                 "agenda" -> AgendaCard(act, agenda)
             }
         }
     }
     val visible = Look.sections.filter { it.visible }
-    val col0 = visible.filter { it.col == 0 }
-    val col1 = visible.filter { it.col == 1 }
 
-    if (landscape && col0.isNotEmpty() && col1.isNotEmpty()) {
-        val sp = Look.split.coerceIn(0.3f, 0.7f)
-        Row(Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f - sp).fillMaxHeight().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (needsSetup) SetupBanner(openSettings)
-                col0.forEach { block(it) }
+    if (landscape) {
+        // Tiles flow into columns that fill the whole width; "large" blocks take a full row
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val cols = if (maxWidth >= 900.dp) 3 else 2
+            LazyVerticalStaggeredGrid(
+                columns = StaggeredGridCells.Fixed(cols),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalItemSpacing = 10.dp,
+            ) {
+                if (needsSetup) item(span = StaggeredGridItemSpan.FullLine) { SetupBanner(openSettings) }
+                items(visible, key = { it.id },
+                    span = { if (it.size == 2) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane }) { block(it) }
+                if (visible.isEmpty()) item(span = StaggeredGridItemSpan.FullLine) {
+                    Text("כל החלקים מוסתרים — אפשר להחזיר אותם בהגדרות › עיצוב", color = TextDim)
+                }
             }
-            Column(Modifier.weight(sp).fillMaxHeight().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) { col1.forEach { block(it) } }
         }
     } else {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (needsSetup) SetupBanner(openSettings)
-            (col0 + col1).forEach { block(it) }
+            visible.forEach { block(it) }
             if (visible.isEmpty()) Text("כל החלקים מוסתרים — אפשר להחזיר אותם בהגדרות › עיצוב", color = TextDim)
         }
     }
@@ -402,7 +386,7 @@ fun timeAgo(t: Long): String {
 @Composable
 fun MessagesCard(act: MainActivity) {
     val all by NotifListener.messages.collectAsStateWithLifecycle()
-    val list = all.filterNot { it.isWhatsApp }
+    val list = all.filterNot { it.isWhatsApp || it.isMail }
     val ctx = LocalContext.current
     CarCard(title = if (list.isEmpty()) "הודעות SMS" else "הודעות SMS חדשות (${list.size})") {
         if (list.isEmpty()) {
@@ -509,6 +493,60 @@ fun WhatsAppCard(act: MainActivity) {
                     RoundBtn(30.dp, Color.Transparent, { NotifListener.dismiss(m.key) }) {
                         Icon(Icons.Filled.Close, null, tint = TextDim, modifier = Modifier.size(16.dp))
                     }
+                }
+            }
+        }
+    }
+}
+
+val GmailRed = Color(0xFFEA4335)
+
+@Composable
+fun GmailCard(act: MainActivity) {
+    val all by NotifListener.messages.collectAsStateWithLifecycle()
+    val list = all.filter { it.isMail }
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(CardBg).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(26.dp).clip(CircleShape).background(GmailRed), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Email, null, tint = Color.White, modifier = Modifier.size(15.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text("מיילים חדשים", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            if (list.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.clip(RoundedCornerShape(10.dp)).background(GmailRed).padding(horizontal = 8.dp, vertical = 1.dp)) {
+                    Text("${list.size}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            if (list.size > 1) TextButton(onClick = { list.forEach { Speaker.say(act, it.spoken()) } }) {
+                Text("🔊 הקרא הכל", color = GmailRed, fontSize = 14.sp)
+            }
+            TextButton(onClick = { act.openApp("com.google.android.gm") }) { Text("פתח", color = GmailRed, fontSize = 14.sp) }
+        }
+        Spacer(Modifier.height(6.dp))
+        if (list.isEmpty()) Text(if (NotifListener.isEnabled(ctx)) "אין מיילים חדשים ✓" else "אשר \"גישה להתראות\" בהגדרות כדי לראות מיילים",
+            color = TextDim, fontSize = 15.sp)
+        list.take(5).forEachIndexed { i, m ->
+            if (i > 0) HorizontalDivider(color = CardBg2, modifier = Modifier.padding(vertical = 6.dp))
+            Row(verticalAlignment = Alignment.Top) {
+                Avatar(m.chat, 42.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f).clickable { act.openMessage(m) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(m.chat, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Spacer(Modifier.width(6.dp))
+                        Text(timeAgo(m.time), color = TextDim, fontSize = 12.sp)
+                    }
+                    if (m.text.isNotBlank()) Text(m.text, color = TextMain, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    m.lines.firstOrNull()?.let { Text(it, color = TextDim, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                }
+                Spacer(Modifier.width(6.dp))
+                RoundBtn(42.dp, CardBg2, { Speaker.say(act, m.spoken()) }) { Text("🔊", fontSize = 17.sp) }
+                RoundBtn(30.dp, Color.Transparent, { NotifListener.dismiss(m.key) }) {
+                    Icon(Icons.Filled.Close, null, tint = TextDim, modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -666,7 +704,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.3", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.4", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
