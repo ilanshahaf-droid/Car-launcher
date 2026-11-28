@@ -153,7 +153,7 @@ private fun MiniPreview(act: MainActivity, landscape: Boolean) {
                     if (Look.railLeft) Rail(act, vertical = true, "home") {}
                 } else Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f).fillMaxWidth()) { Dashboard(act, false) {} }
-                    Rail(act, vertical = false, "home") {}
+                    BottomBar(act, "home") {}
                 }
             }
             // block touches on the miniature

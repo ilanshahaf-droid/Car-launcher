@@ -86,7 +86,7 @@ fun CarApp(act: MainActivity) {
                 } else {
                     Column(Modifier.fillMaxSize()) {
                         content(Modifier.weight(1f).fillMaxWidth())
-                        Rail(act, vertical = false, screen) { screen = it }
+                        BottomBar(act, screen) { screen = it }
                     }
                 }
             }
@@ -126,6 +126,33 @@ fun Rail(act: MainActivity, vertical: Boolean, screen: String, go: (String) -> U
             horizontalAlignment = Alignment.CenterHorizontally) { body() }
         else Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically) { body() }
+    }
+}
+
+/** Portrait bottom bar: 4 large, labelled buttons. */
+@Composable
+fun BottomBar(act: MainActivity, screen: String, go: (String) -> Unit) {
+    data class B(val label: String, val icon: ImageVector, val tint: Color, val selected: Boolean, val onClick: () -> Unit)
+    val items = listOf(
+        B("בית", Icons.Filled.Home, Accent, screen == "home") { go("home") },
+        B("טלפון", Icons.Filled.Call, Color(0xFF22C55E), false) { act.openDialer() },
+        B("הגדרות", Icons.Filled.Settings, TextDim, screen != "home") { go("settings") },
+        B("מוזיקה", Icons.Filled.PlayArrow, WaGreen, false) {
+            if (!act.openApp("com.spotify.music")) act.openApp(NotifListener.media.value?.pkg ?: "")
+        },
+    )
+    Row(Modifier.fillMaxWidth().background(RailBg).padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.forEach { b ->
+            Column(Modifier.weight(1f).height(84.dp).clip(RoundedCornerShape(20.dp))
+                .background(if (b.selected) Accent.copy(alpha = .22f) else CardBg)
+                .clickable { b.onClick() },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Icon(b.icon, b.label, tint = b.tint, modifier = Modifier.size(38.dp))
+                Spacer(Modifier.height(4.dp))
+                Text(b.label, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
@@ -261,34 +288,35 @@ fun MediaCard(act: MainActivity) {
     val media by NotifListener.media.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val enabled = remember(act.refreshTick) { NotifListener.isEnabled(ctx) }
-    CarCard {
-        val m = media
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(76.dp).clip(RoundedCornerShape(14.dp)).background(CardBg2), contentAlignment = Alignment.Center) {
-                val art = m?.art
-                if (art != null) Image(art.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                else Text("♪", color = Accent, fontSize = 34.sp)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(if (m != null && m.title.isNotBlank()) m.title else if (enabled) "אין מוזיקה פעילה" else "נדרשת גישה להתראות",
-                    color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(m?.artist?.takeIf { it.isNotBlank() } ?: if (m == null) "הקש לפתיחת Spotify" else "",
-                    color = TextDim, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+    val m = media
+    // Compact single row: art · title/artist · controls
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(CardBg)
+        .clickable { act.openApp(m?.pkg ?: "com.spotify.music") }.padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(CardBg2), contentAlignment = Alignment.Center) {
+            val art = m?.art
+            if (art != null) Image(art.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            else Text("♪", color = Accent, fontSize = 26.sp)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(if (m != null && m.title.isNotBlank()) m.title else if (enabled) "אין מוזיקה פעילה" else "נדרשת גישה להתראות",
+                color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(m?.artist?.takeIf { it.isNotBlank() } ?: if (m == null) "הקש לפתיחת Spotify" else "",
+                color = TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(6.dp))
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                RoundBtn(56.dp, CardBg2, { NotifListener.prev() }) { MediaGlyph(MIcon.Prev, TextMain, 30.dp) }
-                RoundBtn(72.dp, Accent, {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                RoundBtn(42.dp, CardBg2, { NotifListener.prev() }) { MediaGlyph(MIcon.Prev, TextMain, 22.dp) }
+                RoundBtn(52.dp, Accent, {
                     when {
                         m == null -> { if (!enabled) act.openNotificationAccess() else act.openApp("com.spotify.music") }
                         m.playing -> NotifListener.pause()
                         else -> NotifListener.play()
                     }
-                }) { MediaGlyph(if (m?.playing == true) MIcon.Pause else MIcon.Play, Color(0xFF0B0F14), 38.dp) }
-                RoundBtn(56.dp, CardBg2, { NotifListener.next() }) { MediaGlyph(MIcon.Next, TextMain, 30.dp) }
+                }) { MediaGlyph(if (m?.playing == true) MIcon.Pause else MIcon.Play, Color(0xFF0B0F14), 28.dp) }
+                RoundBtn(42.dp, CardBg2, { NotifListener.next() }) { MediaGlyph(MIcon.Next, TextMain, 22.dp) }
             }
         }
     }
@@ -638,7 +666,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.2", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.3", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
