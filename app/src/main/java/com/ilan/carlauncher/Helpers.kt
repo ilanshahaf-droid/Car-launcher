@@ -21,6 +21,27 @@ import java.util.Locale
 
 const val ACTION_CLOSE = "com.ilan.carlauncher.CLOSE"
 
+val MUSIC_APPS = linkedMapOf("spotify" to ("Spotify" to "com.spotify.music"),
+    "pocketcasts" to ("Pocket Casts" to "au.com.shiftyjelly.pocketcasts"))
+fun musicPkg(key: String) = MUSIC_APPS[key]?.second ?: "com.spotify.music"
+fun musicLabel(key: String) = MUSIC_APPS[key]?.first ?: "Spotify"
+
+/** Contact thumbnail by phone number (needs READ_CONTACTS), cached. */
+private val photoCache = mutableMapOf<String, android.graphics.Bitmap?>()
+fun contactPhoto(ctx: Context, number: String): android.graphics.Bitmap? {
+    if (number.isBlank() || !ctx.hasPerm(Manifest.permission.READ_CONTACTS)) return null
+    if (photoCache.containsKey(number)) return photoCache[number]
+    val bmp = runCatching {
+        val uri = Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+        val photo = ctx.contentResolver.query(uri, arrayOf(android.provider.ContactsContract.PhoneLookup.PHOTO_THUMBNAIL_URI), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: return@runCatching null
+        ctx.contentResolver.openInputStream(Uri.parse(photo))?.use { android.graphics.BitmapFactory.decodeStream(it) }
+    }.getOrNull()
+    photoCache[number] = bmp
+    return bmp
+}
+fun clearPhotoCache() = photoCache.clear()
+
 fun Context.hasPerm(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
 
 /** Starts / closes the launcher when the chosen car Bluetooth device connects / disconnects. */

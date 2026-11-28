@@ -47,6 +47,16 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("keepScreenOn", true)
         set(v) = sp.edit().putBoolean("keepScreenOn", v).apply()
 
+    /** "spotify" | "pocketcasts" — app for the music card */
+    var musicCard: String
+        get() = sp.getString("musicCard", "spotify") ?: "spotify"
+        set(v) = sp.edit().putString("musicCard", v).apply()
+
+    /** "spotify" | "pocketcasts" — app for the bottom music button */
+    var musicButton: String
+        get() = sp.getString("musicButton", "spotify") ?: "spotify"
+        set(v) = sp.edit().putString("musicButton", v).apply()
+
     var favorites: List<Favorite>
         get() {
             val arr = runCatching { JSONArray(sp.getString("favorites", "[]")) }.getOrElse { JSONArray() }

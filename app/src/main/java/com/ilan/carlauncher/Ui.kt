@@ -105,7 +105,7 @@ fun NavBar(act: MainActivity, vertical: Boolean, screen: String, go: (String) ->
         B("טלפון", Icons.Filled.Call, Color(0xFF22C55E), false) { act.openDialer() },
         B("הגדרות", Icons.Filled.Settings, TextDim, screen != "home") { go("settings") },
         B("מוזיקה", Icons.Filled.PlayArrow, WaGreen, false) {
-            if (!act.openApp("com.spotify.music")) act.openApp(NotifListener.media.value?.pkg ?: "")
+            if (!act.openApp(musicPkg(act.prefs.musicButton))) act.openApp(NotifListener.media.value?.pkg ?: "")
         },
         B("שערים", Icons.Filled.Lock, Color(0xFFF59E0B), false) { act.openPalGate() },
     )
@@ -302,7 +302,7 @@ fun MediaCard(act: MainActivity) {
     val m = media
     // Compact single row: art · title/artist · controls
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(CardBg)
-        .clickable { act.openApp(m?.pkg ?: "com.spotify.music") }.padding(10.dp),
+        .clickable { act.openApp(m?.pkg ?: musicPkg(act.prefs.musicCard)) }.padding(10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(CardBg2), contentAlignment = Alignment.Center) {
             val art = m?.art
@@ -313,7 +313,7 @@ fun MediaCard(act: MainActivity) {
         Column(Modifier.weight(1f)) {
             Text(if (m != null && m.title.isNotBlank()) m.title else if (enabled) "אין מוזיקה פעילה" else "נדרשת גישה להתראות",
                 color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(m?.artist?.takeIf { it.isNotBlank() } ?: if (m == null) "הקש לפתיחת Spotify" else "",
+            Text(m?.artist?.takeIf { it.isNotBlank() } ?: if (m == null) "הקש לפתיחת " + musicLabel(act.prefs.musicCard) else "",
                 color = TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(6.dp))
@@ -322,7 +322,7 @@ fun MediaCard(act: MainActivity) {
                 RoundBtn(42.dp, CardBg2, { NotifListener.prev() }) { MediaGlyph(MIcon.Prev, TextMain, 22.dp) }
                 RoundBtn(52.dp, Accent, {
                     when {
-                        m == null -> { if (!enabled) act.openNotificationAccess() else act.openApp("com.spotify.music") }
+                        m == null -> { if (!enabled) act.openNotificationAccess() else act.openApp(musicPkg(act.prefs.musicCard)) }
                         m.playing -> NotifListener.pause()
                         else -> NotifListener.play()
                     }
@@ -370,7 +370,11 @@ fun NavCard(act: MainActivity, openSettings: () -> Unit) {
 val avatarColors = listOf(Color(0xFF60A5FA), Color(0xFFF472B6), Color(0xFF34D399), Color(0xFFFBBF24), Color(0xFFA78BFA), Color(0xFFF87171))
 
 @Composable
-fun Avatar(name: String, size: Dp) {
+fun Avatar(name: String, size: Dp, photo: android.graphics.Bitmap? = null) {
+    if (photo != null) {
+        Image(photo.asImageBitmap(), name, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(CircleShape))
+        return
+    }
     val c = avatarColors[(name.hashCode() and 0x7fffffff) % avatarColors.size]
     Box(Modifier.size(size).clip(CircleShape).background(c.copy(alpha = .25f)).border(2.dp, c, CircleShape),
         contentAlignment = Alignment.Center) {
@@ -384,7 +388,8 @@ fun FavoritesCard(act: MainActivity) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             act.favorites.forEach { f ->
                 Column(Modifier.width(72.dp).clickable { act.call(f.number) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(f.name, 60.dp)
+                    val ph = remember(f.number, act.refreshTick) { contactPhoto(act, f.number) }
+                    Avatar(f.name, 60.dp, ph)
                     Text(f.name, color = TextMain, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 4.dp))
                 }
@@ -415,7 +420,28 @@ fun MessagesCard(act: MainActivity) {
     val all by NotifListener.messages.collectAsStateWithLifecycle()
     val list = all.filterNot { it.isWhatsApp || it.isMail }
     val ctx = LocalContext.current
-    CarCard(title = if (list.isEmpty()) "הודעות SMS" else "הודעות SMS חדשות (${list.size})") {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(CardBg).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(26.dp).clip(CircleShape).background(Orange), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Email, null, tint = Color.White, modifier = Modifier.size(15.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text("הודעות SMS", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            if (list.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.clip(RoundedCornerShape(10.dp)).background(Orange).padding(horizontal = 8.dp, vertical = 1.dp)) {
+                    Text("${list.size}", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            if (list.size > 1) TextButton(onClick = { list.forEach { Speaker.say(act, it.spoken()) } }) {
+                Text("🔊 הקרא הכל", color = Orange, fontSize = 14.sp)
+            }
+            TextButton(onClick = {
+                act.openApp("com.ilan.messages") || act.openApp("com.samsung.android.messaging") || act.openApp("com.google.android.apps.messaging")
+            }) { Text("פתח", color = Orange, fontSize = 14.sp) }
+        }
+        Spacer(Modifier.height(6.dp))
         if (list.isEmpty()) {
             Text(if (NotifListener.isEnabled(ctx)) "אין הודעות חדשות" else "אשר גישה להתראות כדי לראות הודעות",
                 color = TextDim, fontSize = 15.sp)
@@ -716,7 +742,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             if (act.favorites.isEmpty()) Text("עוד לא נוספו אנשי קשר", color = TextDim)
             act.favorites.forEach { f ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(f.name, 38.dp); Spacer(Modifier.width(10.dp))
+                    Avatar(f.name, 38.dp, remember(f.number, act.refreshTick) { contactPhoto(act, f.number) }); Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(f.name, color = TextMain, fontSize = 16.sp)
                         Text(f.number, color = TextDim, fontSize = 13.sp)
@@ -727,13 +753,15 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             TextButton(onClick = { act.addFavorite() }) { Text("+ הוסף איש קשר", fontSize = 16.sp) }
         }
 
+        MusicSettingsCard(act)
+
         GatesCard(act)
 
         CarCard(title = "כללי") {
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.8", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.9", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
@@ -830,4 +858,26 @@ fun GatesCard(act: MainActivity) {
         },
         dismissButton = { TextButton(onClick = { adding = null }, enabled = !busy) { Text("ביטול") } },
     )
+}
+
+@Composable
+fun MusicSettingsCard(act: MainActivity) {
+    var card by remember { mutableStateOf(act.prefs.musicCard) }
+    var button by remember { mutableStateOf(act.prefs.musicButton) }
+    CarCard(title = "אפליקציית מוזיקה") {
+        listOf("נגן המוזיקה במסך" to true, "כפתור המוזיקה בפס" to false).forEach { (label, isCard) ->
+            Text(label, color = TextMain, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                MUSIC_APPS.forEach { (key, v) ->
+                    val sel = if (isCard) card == key else button == key
+                    FilterChip(sel, {
+                        if (isCard) { card = key; act.prefs.musicCard = key; NotifListener.preferredPkg = musicPkg(key) }
+                        else { button = key; act.prefs.musicButton = key }
+                    }, label = { Text(v.first) })
+                    Spacer(Modifier.width(8.dp))
+                }
+            }
+        }
+        Text("כשמשהו כבר מתנגן, הנגן מציג אותו בכל מקרה.", color = TextDim, fontSize = 12.sp)
+    }
 }

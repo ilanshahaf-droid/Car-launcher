@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        clearPhotoCache()
         refreshTick++
     }
 
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
         prefs = Prefs(this)
         favorites = prefs.favorites
         Look.load(this)
+        NotifListener.preferredPkg = musicPkg(prefs.musicCard)
         gates = GateStore.load(this)
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
         applyScreenOn()
@@ -109,7 +111,8 @@ class MainActivity : ComponentActivity() {
 
     fun requestRuntimePerms() {
         val list = mutableListOf(Manifest.permission.READ_CALENDAR, Manifest.permission.CALL_PHONE,
-            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.READ_CONTACTS)
         if (Build.VERSION.SDK_INT >= 31) list += Manifest.permission.BLUETOOTH_CONNECT
         if (Build.VERSION.SDK_INT >= 33) list += Manifest.permission.POST_NOTIFICATIONS
         permLauncher.launch(list.toTypedArray())
@@ -123,7 +126,10 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
     }
 
+    private val contactsPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { clearPhotoCache(); refreshTick++ }
+
     fun addFavorite() = runCatching {
+        if (!hasPerm(Manifest.permission.READ_CONTACTS)) contactsPerm.launch(Manifest.permission.READ_CONTACTS)
         pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
     }
 

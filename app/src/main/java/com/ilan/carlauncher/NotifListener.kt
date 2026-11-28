@@ -72,6 +72,8 @@ class NotifListener : NotificationListenerService() {
         val media: StateFlow<MediaInfo?> = _media
 
         @Volatile var connected = false
+        /** Preferred player when nothing is playing (from settings) */
+        @Volatile var preferredPkg = "com.spotify.music"
         private var controller: MediaController? = null
 
         fun isEnabled(ctx: Context): Boolean {
@@ -125,7 +127,8 @@ class NotifListener : NotificationListenerService() {
     }
 
     private fun pickController(list: List<MediaController>) {
-        val best = list.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: list.firstOrNull()
+        val best = list.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            ?: list.firstOrNull { it.packageName == preferredPkg } ?: list.firstOrNull()
         if (best?.sessionToken == controller?.sessionToken) { publishMedia(); return }
         controller?.unregisterCallback(controllerCallback)
         controller = best
