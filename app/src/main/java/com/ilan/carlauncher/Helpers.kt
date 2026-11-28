@@ -169,3 +169,13 @@ fun Context.call(number: String) {
 fun Context.openDialer() {
     runCatching { startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
+
+/** PalGate (com.bluegate.app) — its main screen lists all your gates. Falls back to the Play Store if missing. */
+fun Context.openPalGate() {
+    if (openApp("com.bluegate.app")) return
+    runCatching {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.bluegate.app")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.bluegate.app")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+}

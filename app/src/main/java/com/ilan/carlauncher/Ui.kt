@@ -107,15 +107,16 @@ fun NavBar(act: MainActivity, vertical: Boolean, screen: String, go: (String) ->
         B("מוזיקה", Icons.Filled.PlayArrow, WaGreen, false) {
             if (!act.openApp("com.spotify.music")) act.openApp(NotifListener.media.value?.pkg ?: "")
         },
+        B("שערים", Icons.Filled.Lock, Color(0xFFF59E0B), false) { act.openPalGate() },
     )
     val tile: @Composable (B, Modifier) -> Unit = { b, m ->
         Column(m.clip(RoundedCornerShape(20.dp))
             .background(if (b.selected) Accent.copy(alpha = .22f) else CardBg)
             .clickable { b.onClick() },
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(b.icon, b.label, tint = b.tint, modifier = Modifier.size(36.dp))
+            Icon(b.icon, b.label, tint = b.tint, modifier = Modifier.size(34.dp))
             Spacer(Modifier.height(4.dp))
-            Text(b.label, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(b.label, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
     if (vertical) {
@@ -730,7 +731,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.6", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.7", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
