@@ -52,12 +52,15 @@ fun Context.hasPerm(p: String) = ContextCompat.checkSelfPermission(this, p) == P
 class CarBtReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val prefs = Prefs(ctx)
-        if (prefs.carAddress.isBlank()) return
+        val cars = prefs.cars
+        if (cars.isEmpty()) return
         @Suppress("DEPRECATION")
         val dev: BluetoothDevice? = if (Build.VERSION.SDK_INT >= 33)
             intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
         else intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
-        if (dev?.address != prefs.carAddress) return
+        val addr = dev?.address ?: return
+        if (addr !in cars) return
+        if (intent.action == BluetoothDevice.ACTION_ACL_CONNECTED) prefs.carName = cars[addr] ?: ""
         when (intent.action) {
             BluetoothDevice.ACTION_ACL_CONNECTED -> if (prefs.autoLaunch) Launch.start(ctx)
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> {

@@ -148,7 +148,7 @@ fun Dashboard(act: MainActivity, landscape: Boolean, openSettings: () -> Unit) {
     LaunchedEffect(tick) {
         while (true) { agenda = loadAgenda(ctx); delay(60_000) }
     }
-    val needsSetup = remember(tick) { act.prefs.carAddress.isBlank() || !NotifListener.isEnabled(ctx) }
+    val needsSetup = remember(tick) { act.prefs.cars.isEmpty() || !NotifListener.isEnabled(ctx) }
 
     val block: @Composable (Section) -> Unit = { sec ->
         Scaled(if (landscape) sec.sizeL else sec.size) {
@@ -719,7 +719,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
     val ctx = LocalContext.current
     val p = act.prefs
     val tick = act.refreshTick
-    var carAddr by remember { mutableStateOf(p.carAddress) }
+    var cars by remember { mutableStateOf(p.cars) }
     var home by remember { mutableStateOf(p.homeAddress) }
     var work by remember { mutableStateOf(p.workAddress) }
     var nav by remember { mutableStateOf(p.navApp) }
@@ -763,14 +763,19 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             }
         }
 
-        CarCard(title = "הרכב (בלוטות')") {
+        CarCard(title = "מכשירי בלוטות' שמפעילים את מצב נהיגה") {
             if (!btOk) Text("אשר הרשאת בלוטות' כדי לבחור רכב", color = TextDim, modifier = Modifier.clickable { act.requestRuntimePerms() })
             else if (bonded.isEmpty()) Text("אין מכשירי בלוטות' מצומדים", color = TextDim)
+            if (btOk && bonded.isNotEmpty()) Text("אפשר לסמן כמה מכשירים – מצב נהיגה ייפתח בחיבור לכל אחד מהם",
+                color = TextDim, fontSize = 13.sp)
             bonded.forEach { (name, addr) ->
-                Row(Modifier.fillMaxWidth().clickable {
-                    carAddr = addr; p.carAddress = addr; p.carName = name
-                }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = carAddr == addr, onClick = { carAddr = addr; p.carAddress = addr; p.carName = name })
+                val toggle = {
+                    cars = if (addr in cars) cars - addr else cars + (addr to name)
+                    p.cars = cars
+                    if (addr in cars) p.carName = name
+                }
+                Row(Modifier.fillMaxWidth().clickable { toggle() }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = addr in cars, onCheckedChange = { toggle() })
                     Text(name, color = TextMain, fontSize = 17.sp)
                 }
             }
@@ -815,7 +820,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.10", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.11", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

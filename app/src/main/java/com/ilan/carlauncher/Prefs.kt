@@ -14,6 +14,20 @@ class Prefs(ctx: Context) {
         get() = sp.getString("carAddress", "") ?: ""
         set(v) = sp.edit().putString("carAddress", v).apply()
 
+    /** All Bluetooth devices that start driving mode (address → name). Migrates the old single carAddress. */
+    var cars: Map<String, String>
+        get() {
+            val raw = sp.getString("cars", null)
+            if (raw == null) return if (carAddress.isNotBlank()) mapOf(carAddress to carName) else emptyMap()
+            val o = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+            return o.keys().asSequence().associateWith { o.optString(it) }
+        }
+        set(v) {
+            val o = JSONObject(); v.forEach { (k, n) -> o.put(k, n) }
+            sp.edit().putString("cars", o.toString()).apply()
+        }
+
+    /** Name of the device that triggered the current drive (shown in the header) */
     var carName: String
         get() = sp.getString("carName", "") ?: ""
         set(v) = sp.edit().putString("carName", v).apply()
