@@ -43,7 +43,22 @@ object Look {
         Section("messages"), Section("agenda"), Section("nav"), Section("favorites"),
     )
 
-    var palette by mutableStateOf(palettes[0])
+    /** Palette name, or "auto" = light by day, dark by night */
+    var choice by mutableStateOf("dark")
+    var isDay by mutableStateOf(computeDay())
+    val palette: Palette
+        get() = if (choice == "auto") palettes.first { it.name == if (isDay) "light" else "dark" }
+            else palettes.firstOrNull { it.name == choice } ?: palettes[0]
+
+    /** Approximate sunrise/sunset for Israel (incl. summer time) by day of year. */
+    fun computeDay(now: java.util.Calendar = java.util.Calendar.getInstance()): Boolean {
+        val doy = now.get(java.util.Calendar.DAY_OF_YEAR)
+        val c = Math.cos(2 * Math.PI * (doy - 172) / 365.0)
+        val sunrise = 6.1 - 0.5 * c
+        val sunset = 18.25 + 1.6 * c
+        val h = now.get(java.util.Calendar.HOUR_OF_DAY) + now.get(java.util.Calendar.MINUTE) / 60.0
+        return h >= sunrise && h < sunset
+    }
     var accent by mutableStateOf(accents[0])
     var sections by mutableStateOf(defaultSections)
     var railLeft by mutableStateOf(true)
@@ -56,7 +71,7 @@ object Look {
         if (loaded) return
         loaded = true
         val sp = ctx.getSharedPreferences("look", Context.MODE_PRIVATE)
-        palette = palettes.firstOrNull { it.name == sp.getString("palette", "dark") } ?: palettes[0]
+        choice = sp.getString("palette", "dark") ?: "dark"
         accent = Color(sp.getInt("accent", accents[0].toArgb()))
         railLeft = sp.getBoolean("railLeft", true)
         split = sp.getFloat("split", 0.53f)
@@ -85,7 +100,7 @@ object Look {
         val arr = JSONArray()
         sections.forEach { arr.put(JSONObject().put("id", it.id).put("visible", it.visible).put("size", it.size).put("col", it.col)) }
         ctx.getSharedPreferences("look", Context.MODE_PRIVATE).edit()
-            .putString("palette", palette.name)
+            .putString("palette", choice)
             .putInt("accent", accent.toArgb())
             .putBoolean("railLeft", railLeft)
             .putFloat("split", split)
@@ -119,7 +134,7 @@ object Look {
     }
 
     fun reset(ctx: Context) {
-        palette = palettes[0]; accent = accents[0]; sections = defaultSections; railLeft = true; split = 0.53f
+        choice = "dark"; accent = accents[0]; sections = defaultSections; railLeft = true; split = 0.53f
         save(ctx)
     }
 }

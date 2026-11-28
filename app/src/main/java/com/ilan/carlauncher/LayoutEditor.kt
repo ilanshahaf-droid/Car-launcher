@@ -43,11 +43,26 @@ fun LayoutEditor(act: MainActivity, landscape: Boolean, back: () -> Unit) {
 
         CarCard(title = "ערכת צבעים") {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Look.palettes.forEach { p ->
-                    val sel = Look.palette.name == p.name
+                run {
+                    val sel = Look.choice == "auto"
+                    val light = Look.palettes.first { it.name == "light" }
+                    val dark = Look.palettes.first { it.name == "dark" }
                     Column(Modifier.clip(RoundedCornerShape(14.dp))
                         .border(2.dp, if (sel) Accent else Color.Transparent, RoundedCornerShape(14.dp))
-                        .clickable { Look.palette = p; Look.save(ctx) }.padding(8.dp),
+                        .clickable { Look.choice = "auto"; Look.isDay = Look.computeDay(); Look.save(ctx) }.padding(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(Modifier.size(width = 64.dp, height = 44.dp).clip(RoundedCornerShape(10.dp))) {
+                            Box(Modifier.weight(1f).fillMaxHeight().background(light.bg), contentAlignment = Alignment.Center) { Text("☀", fontSize = 16.sp, color = Color(0xFFF59E0B)) }
+                            Box(Modifier.weight(1f).fillMaxHeight().background(dark.bg), contentAlignment = Alignment.Center) { Text("☾", fontSize = 16.sp, color = Color(0xFFE2E8F0)) }
+                        }
+                        Text("אוטומטי", color = TextMain, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+                Look.palettes.forEach { p ->
+                    val sel = Look.choice == p.name
+                    Column(Modifier.clip(RoundedCornerShape(14.dp))
+                        .border(2.dp, if (sel) Accent else Color.Transparent, RoundedCornerShape(14.dp))
+                        .clickable { Look.choice = p.name; Look.save(ctx) }.padding(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.size(width = 64.dp, height = 44.dp).clip(RoundedCornerShape(10.dp)).background(p.bg).padding(6.dp)) {
                             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(p.card))
@@ -77,7 +92,7 @@ fun LayoutEditor(act: MainActivity, landscape: Boolean, back: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 FilterChip(!Look.railLeft, { Look.railLeft = false; Look.save(ctx) }, label = { Text("ימין") })
             }
-            Text("לרוחב החלקים מסתדרים בקוביות לכל רוחב המסך; חלק \"גדול\" תופס שורה שלמה.", color = TextDim, fontSize = 13.sp,
+            Text("לרוחב: שעון ומוזיקה בפס עליון, שאר החלקים בקוביות שממלאות את המסך. חלק \"גדול\" תופס קובייה כפולה בגובה.", color = TextDim, fontSize = 13.sp,
                 modifier = Modifier.padding(top = 6.dp))
         }
 

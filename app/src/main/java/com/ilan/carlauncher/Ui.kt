@@ -11,10 +11,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
-import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,6 +61,7 @@ val Red = Color(0xFFF87171)
 @Composable
 fun CarApp(act: MainActivity) {
     var screen by remember { mutableStateOf("home") }
+    LaunchedEffect(Unit) { while (true) { Look.isDay = Look.computeDay(); delay(60_000) } }
     val scheme = if (Look.palette.light) lightColorScheme(primary = Accent, background = Bg, surface = CardBg)
         else darkColorScheme(primary = Accent, background = Bg, surface = CardBg)
     MaterialTheme(colorScheme = scheme) {
@@ -162,22 +159,33 @@ fun Dashboard(act: MainActivity, landscape: Boolean, openSettings: () -> Unit) {
     val visible = Look.sections.filter { it.visible }
 
     if (landscape) {
-        // Tiles flow into columns that fill the whole width; "large" blocks take a full row
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val cols = if (maxWidth >= 900.dp) 3 else 2
-            LazyVerticalStaggeredGrid(
-                columns = StaggeredGridCells.Fixed(cols),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalItemSpacing = 10.dp,
-            ) {
-                if (needsSetup) item(span = StaggeredGridItemSpan.FullLine) { SetupBanner(openSettings) }
-                items(visible, key = { it.id },
-                    span = { if (it.size == 2) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane }) { block(it) }
-                if (visible.isEmpty()) item(span = StaggeredGridItemSpan.FullLine) {
-                    Text("כל החלקים מוסתרים — אפשר להחזיר אותם בהגדרות › עיצוב", color = TextDim)
+        // Clock + music share a top strip; everything else becomes equal tiles that fill the rest of the screen
+        val top = visible.filter { it.id == "clock" || it.id == "media" }
+        val board = visible.filterNot { it.id == "clock" || it.id == "media" }
+        BoxWithConstraints(Modifier.fillMaxSize().padding(10.dp)) {
+            val maxCols = if (maxWidth >= 900.dp) 4 else 3
+            val columns = packTiles(board, maxCols)
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (needsSetup) SetupBanner(openSettings)
+                if (top.isNotEmpty()) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    top.forEach { sec ->
+                        Box(Modifier.weight(if (sec.id == "media") 1.4f else 1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) { block(sec) }
+                    }
                 }
+                if (columns.isNotEmpty()) Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    columns.forEach { col ->
+                        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            col.forEach { sec ->
+                                // a tile: fixed share of the column, content scrolls inside it
+                                Box(Modifier.fillMaxWidth().weight(if (sec.size == 2) 2f else 1f)
+                                    .clip(RoundedCornerShape(24.dp)).background(CardBg)
+                                    .verticalScroll(rememberScrollState())) { block(sec) }
+                            }
+                        }
+                    }
+                }
+                if (visible.isEmpty()) Text("כל החלקים מוסתרים — אפשר להחזיר אותם בהגדרות › עיצוב", color = TextDim)
             }
         }
     } else {
@@ -187,6 +195,26 @@ fun Dashboard(act: MainActivity, landscape: Boolean, openSettings: () -> Unit) {
             visible.forEach { block(it) }
             if (visible.isEmpty()) Text("כל החלקים מוסתרים — אפשר להחזיר אותם בהגדרות › עיצוב", color = TextDim)
         }
+    }
+}
+
+/**
+ * Packs blocks (in order) into columns of equal width. Each column holds `cap` slots;
+ * a "large" block takes 2 slots. The capacity grows until everything fits in maxCols columns.
+ */
+fun packTiles(list: List<Section>, maxCols: Int): List<List<Section>> {
+    if (list.isEmpty()) return emptyList()
+    var cap = 2
+    while (true) {
+        val cols = mutableListOf<MutableList<Section>>()
+        var used = cap
+        list.forEach { sec ->
+            val need = if (sec.size == 2) minOf(2, cap) else 1
+            if (used + need > cap) { cols += mutableListOf<Section>(); used = 0 }
+            cols.last() += sec; used += need
+        }
+        if (cols.size <= maxCols || cap >= list.size * 2) return cols
+        cap++
     }
 }
 
@@ -704,7 +732,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.4", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.5", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
