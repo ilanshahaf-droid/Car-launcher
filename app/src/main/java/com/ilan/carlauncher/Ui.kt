@@ -385,6 +385,9 @@ fun Avatar(name: String, size: Dp, photo: android.graphics.Bitmap? = null) {
 @Composable
 fun FavoritesCard(act: MainActivity) {
     CarCard(title = "מועדפים") {
+        val noPhotos = remember(act.refreshTick) { act.favorites.isNotEmpty() && !act.hasPerm(android.Manifest.permission.READ_CONTACTS) }
+        if (noPhotos) Text("📷 הקש כאן כדי להציג תמונות של אנשי הקשר", color = Accent, fontSize = 14.sp,
+            modifier = Modifier.padding(bottom = 8.dp).clickable { act.requestContactsPerm() })
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             act.favorites.forEach { f ->
                 Column(Modifier.width(72.dp).clickable { act.call(f.number) }, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -708,6 +711,9 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             PermRow("יומן, שיחות, בלוטות', התראות", remember(tick) {
                 ctx.hasPerm(android.Manifest.permission.READ_CALENDAR) && ctx.hasPerm(android.Manifest.permission.CALL_PHONE) && btOk
             }) { act.requestRuntimePerms() }
+            PermRow("אנשי קשר (תמונות במועדפים)", remember(tick) { ctx.hasPerm(android.Manifest.permission.READ_CONTACTS) }) {
+                act.requestContactsPerm()
+            }
         }
 
         CarCard(title = "הרכב (בלוטות')") {
@@ -761,7 +767,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.9", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.9.1", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

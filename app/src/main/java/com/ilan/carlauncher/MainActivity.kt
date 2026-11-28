@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val pickContact = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (!hasPerm(Manifest.permission.READ_CONTACTS)) requestContactsPerm()
         val uri = res.data?.data ?: return@registerForActivityResult
         if (res.resultCode != Activity.RESULT_OK) return@registerForActivityResult
         runCatching {
@@ -128,8 +129,9 @@ class MainActivity : ComponentActivity() {
 
     private val contactsPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { clearPhotoCache(); refreshTick++ }
 
+    fun requestContactsPerm() { runCatching { contactsPerm.launch(Manifest.permission.READ_CONTACTS) } }
+
     fun addFavorite() = runCatching {
-        if (!hasPerm(Manifest.permission.READ_CONTACTS)) contactsPerm.launch(Manifest.permission.READ_CONTACTS)
         pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
     }
 

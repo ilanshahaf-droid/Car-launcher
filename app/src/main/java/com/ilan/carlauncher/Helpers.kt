@@ -33,9 +33,13 @@ fun contactPhoto(ctx: Context, number: String): android.graphics.Bitmap? {
     if (photoCache.containsKey(number)) return photoCache[number]
     val bmp = runCatching {
         val uri = Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
-        val photo = ctx.contentResolver.query(uri, arrayOf(android.provider.ContactsContract.PhoneLookup.PHOTO_THUMBNAIL_URI), null, null, null)
-            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: return@runCatching null
-        ctx.contentResolver.openInputStream(Uri.parse(photo))?.use { android.graphics.BitmapFactory.decodeStream(it) }
+        val id = ctx.contentResolver.query(uri, arrayOf(android.provider.ContactsContract.PhoneLookup._ID), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getLong(0) else null } ?: return@runCatching null
+        val contactUri = android.content.ContentUris.withAppendedId(android.provider.ContactsContract.Contacts.CONTENT_URI, id)
+        android.provider.ContactsContract.Contacts.openContactPhotoInputStream(ctx.contentResolver, contactUri, false)
+            ?.use { android.graphics.BitmapFactory.decodeStream(it) }
+            ?: android.provider.ContactsContract.Contacts.openContactPhotoInputStream(ctx.contentResolver, contactUri, true)
+                ?.use { android.graphics.BitmapFactory.decodeStream(it) }
     }.getOrNull()
     photoCache[number] = bmp
     return bmp
