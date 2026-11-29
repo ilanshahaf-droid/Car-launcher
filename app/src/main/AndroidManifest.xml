@@ -47,6 +47,8 @@
             </intent-filter>
         </receiver>
 
+        <receiver android:name=".ExitReceiver" android:exported="false" />
+
         <service android:name=".GateWatchService" android:exported="false"
             android:foregroundServiceType="location" />
 

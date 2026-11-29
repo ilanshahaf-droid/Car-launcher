@@ -266,6 +266,12 @@ fun ClockHeader(act: MainActivity) {
         }
         Spacer(Modifier.weight(1f))
         val car = remember(act.refreshTick) { act.prefs.carName }
+        // Exit button
+        Box(Modifier.size(46.dp).clip(CircleShape).background(CardBg2).clickable { act.exitApp() },
+            contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Close, "יציאה", tint = Red, modifier = Modifier.size(24.dp))
+        }
+        Spacer(Modifier.width(8.dp))
         // Bluetooth button: shows the device that started this drive; opens the phone's Bluetooth settings
         Row(Modifier.widthIn(max = 170.dp).clip(RoundedCornerShape(22.dp)).background(CardBg2)
             .clickable { act.openBluetoothSettings() }.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -843,7 +849,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.14", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.15", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
@@ -977,7 +983,7 @@ fun GatesCard(act: MainActivity) {
                 }
                 Text("טווח התראה", color = TextMain, fontSize = 15.sp)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(100, 150, 250, 400).forEach { r -> FilterChip(radius == r, { radius = r }, label = { Text("$r מ׳") }) }
+                    listOf(10, 25, 50, 100, 150, 250, 400).forEach { r -> FilterChip(radius == r, { radius = r }, label = { Text("$r מ׳") }) }
                 }
                 if (src == "address") OutlinedTextField(address, { address = it }, label = { Text("כתובת (רחוב, מספר, עיר)") }, singleLine = true)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -144,6 +144,12 @@ class MainActivity : ComponentActivity() {
 
     fun saveFavorites() { prefs.favorites = favorites }
 
+    /** Turn driving mode off completely: stop gate tracking, clear our notifications, close. */
+    fun exitApp() {
+        exitDrivingMode(this)
+        finishAndRemoveTask()
+    }
+
     fun removeFavorite(f: Favorite) {
         favorites = favorites.filterNot { it == f }
         prefs.favorites = favorites

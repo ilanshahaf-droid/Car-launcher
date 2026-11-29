@@ -213,3 +213,16 @@ fun Context.openBluetoothSettings() {
     runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         .onFailure { runCatching { startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
 }
+
+/** Stops everything that belongs to a drive (gate tracking, notifications) and asks the screen to close. */
+fun exitDrivingMode(ctx: Context) {
+    GateWatchService.stop(ctx)
+    Launch.cancelNotice(ctx)
+    runCatching { ctx.getSystemService(android.app.NotificationManager::class.java).cancelAll() }
+    ctx.sendBroadcast(Intent(ACTION_CLOSE).setPackage(ctx.packageName))
+}
+
+/** "כיבוי מצב נהיגה" button in the notification shade. */
+class ExitReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) = exitDrivingMode(ctx)
+}

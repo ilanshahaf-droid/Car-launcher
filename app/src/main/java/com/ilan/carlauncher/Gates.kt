@@ -81,7 +81,10 @@ class GateWatchService : Service(), LocationListener {
         val n = NotificationCompat.Builder(this, CH)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("מצב נהיגה · מעקב שערים פעיל")
-            .setContentIntent(open).setOngoing(true).build()
+            .setContentIntent(open).setOngoing(true)
+            .addAction(0, "כיבוי מצב נהיגה", PendingIntent.getBroadcast(this, 3,
+                Intent(this, ExitReceiver::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .build()
         val ok = runCatching {
             if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
             else startForeground(ID, n)
