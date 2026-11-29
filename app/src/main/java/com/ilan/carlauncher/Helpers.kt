@@ -208,3 +208,8 @@ fun Context.openPalGate() {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.bluegate.app")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 }
+
+fun Context.openBluetoothSettings() {
+    runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        .onFailure { runCatching { startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+}

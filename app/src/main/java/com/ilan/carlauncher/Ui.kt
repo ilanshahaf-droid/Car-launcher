@@ -265,9 +265,32 @@ fun ClockHeader(act: MainActivity) {
             Text(SimpleDateFormat("d בMMMM", he).format(Date(now)), color = TextDim, fontSize = 15.sp)
         }
         Spacer(Modifier.weight(1f))
-        val car = act.prefs.carName
-        if (car.isNotBlank()) Text("🚗 $car", color = TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 140.dp))
+        val car = remember(act.refreshTick) { act.prefs.carName }
+        // Bluetooth button: shows the device that started this drive; opens the phone's Bluetooth settings
+        Row(Modifier.widthIn(max = 170.dp).clip(RoundedCornerShape(22.dp)).background(CardBg2)
+            .clickable { act.openBluetoothSettings() }.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            BluetoothGlyph(Accent, 20.dp)
+            Spacer(Modifier.width(6.dp))
+            Text(car.ifBlank { "בלוטות'" }, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** The Bluetooth rune, drawn (not in the core icon set). */
+@Composable
+fun BluetoothGlyph(color: Color, size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width; val h = this.size.height
+        fun p(x: Float, y: Float) = Offset(w * x / 24f, h * y / 24f)
+        val path = Path().apply {
+            moveTo(p(6.5f, 7f).x, p(6.5f, 7f).y); lineTo(p(17f, 16.5f).x, p(17f, 16.5f).y)
+            lineTo(p(12f, 21.5f).x, p(12f, 21.5f).y); lineTo(p(12f, 2.5f).x, p(12f, 2.5f).y)
+            lineTo(p(17f, 7.5f).x, p(17f, 7.5f).y); lineTo(p(6.5f, 17f).x, p(6.5f, 17f).y)
+        }
+        drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.1f,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
     }
 }
 
@@ -820,7 +843,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.11", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.12", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
