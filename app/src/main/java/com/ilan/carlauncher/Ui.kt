@@ -843,7 +843,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.13", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.14", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
@@ -874,6 +874,7 @@ fun GatesCard(act: MainActivity) {
     var adding by remember { mutableStateOf<String?>(null) }   // "here" | "address" | "edit" | null
     var editIndex by remember { mutableIntStateOf(-1) }
     var locMode by remember { mutableStateOf("keep") }          // edit: "keep" | "here" | "address"
+    var radius by remember { mutableIntStateOf(150) }
     var name by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -885,32 +886,63 @@ fun GatesCard(act: MainActivity) {
             color = TextDim, fontSize = 13.sp)
         ToggleRow("פעיל", enabled) { enabled = it; GateStore.setEnabled(ctx, it); GateWatchService.start(ctx) }
         if (!locOk) PermRow("גישה למיקום", false) { act.requestRuntimePerms() }
-        act.gates.forEachIndexed { i, g ->
-            if (i > 0) HorizontalDivider(color = CardBg2, modifier = Modifier.padding(vertical = 4.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("🔒", fontSize = 20.sp); Spacer(Modifier.width(8.dp))
-                Text(g.name, color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                IconButton(onClick = {
-                    editIndex = i; name = g.name; address = ""; locMode = "keep"; error = null; adding = "edit"
-                }) { Icon(Icons.Filled.Edit, "עריכה", tint = Accent) }
-                IconButton(onClick = { act.saveGates(act.gates.filterIndexed { j, _ -> j != i }) }) {
-                    Icon(Icons.Filled.Delete, null, tint = Red)
+        if (act.gates.size > 1) Text("לשינוי הסדר: לחיצה ארוכה על שער וגרירה", color = TextDim, fontSize = 12.sp,
+            modifier = Modifier.padding(bottom = 4.dp))
+        // long-press + drag to reorder
+        var dragIndex by remember { mutableIntStateOf(-1) }
+        var dragOffset by remember { mutableFloatStateOf(0f) }
+        val stepPx = with(LocalDensity.current) { (56.dp + 6.dp).toPx() }
+        val haptic = LocalHapticFeedback.current
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            act.gates.forEachIndexed { i, g ->
+              key(g.name + g.lat + g.lon) {
+                val idx by rememberUpdatedState(i)
+                val dragging = i == dragIndex
+                Row(Modifier.fillMaxWidth().height(56.dp)
+                    .zIndex(if (dragging) 1f else 0f)
+                    .graphicsLayer { if (dragging) { translationY = dragOffset; scaleX = 1.03f; scaleY = 1.03f } }
+                    .clip(RoundedCornerShape(16.dp)).background(if (dragging) Accent.copy(alpha = .18f) else CardBg2)
+                    .pointerInput(Unit) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { dragIndex = idx; dragOffset = 0f; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                dragOffset += amount.y
+                                val steps = (dragOffset / stepPx).roundToInt()
+                                if (steps != 0 && dragIndex >= 0) {
+                                    val target = (dragIndex + steps).coerceIn(0, act.gates.lastIndex)
+                                    if (target != dragIndex) {
+                                        val l = act.gates.toMutableList(); l.add(target, l.removeAt(dragIndex))
+                                        act.gates = l
+                                        dragOffset -= (target - dragIndex) * stepPx
+                                        dragIndex = target
+                                    }
+                                }
+                            },
+                            onDragEnd = { dragIndex = -1; dragOffset = 0f; act.saveGates(act.gates) },
+                            onDragCancel = { dragIndex = -1; dragOffset = 0f; act.saveGates(act.gates) },
+                        )
+                    }
+                    .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("🔒", fontSize = 20.sp); Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(g.name, color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("טווח ${g.radius} מ׳", color = TextDim, fontSize = 12.sp)
+                    }
+                    IconButton(onClick = {
+                        editIndex = i; name = g.name; address = ""; locMode = "keep"; radius = g.radius; error = null; adding = "edit"
+                    }) { Icon(Icons.Filled.Edit, "עריכה", tint = Accent) }
+                    IconButton(onClick = { act.saveGates(act.gates.filterIndexed { j, _ -> j != i }) }) {
+                        Icon(Icons.Filled.Delete, null, tint = Red)
+                    }
                 }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                Text("טווח:", color = TextDim, fontSize = 13.sp)
-                listOf(100, 150, 250, 400).forEach { r ->
-                    Spacer(Modifier.width(6.dp))
-                    FilterChip(g.radius == r, {
-                        act.saveGates(act.gates.mapIndexed { j, x -> if (j == i) x.copy(radius = r) else x })
-                    }, label = { Text("$r מ׳") })
-                }
+              }
             }
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { adding = "here"; name = ""; error = null }, enabled = locOk) { Text("📍 הוסף כאן") }
-            OutlinedButton(onClick = { adding = "address"; name = ""; address = ""; error = null }) { Text("🏠 הוסף לפי כתובת") }
+            OutlinedButton(onClick = { adding = "here"; name = ""; radius = 150; error = null }, enabled = locOk) { Text("📍 הוסף כאן") }
+            OutlinedButton(onClick = { adding = "address"; name = ""; address = ""; radius = 150; error = null }) { Text("🏠 הוסף לפי כתובת") }
         }
     }
 
@@ -943,6 +975,10 @@ fun GatesCard(act: MainActivity) {
                             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                     } }) { Text("🗺 הצג את המיקום השמור במפה") }
                 }
+                Text("טווח התראה", color = TextMain, fontSize = 15.sp)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(100, 150, 250, 400).forEach { r -> FilterChip(radius == r, { radius = r }, label = { Text("$r מ׳") }) }
+                }
                 if (src == "address") OutlinedTextField(address, { address = it }, label = { Text("כתובת (רחוב, מספר, עיר)") }, singleLine = true)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = Red, fontSize = 14.sp) }
@@ -954,8 +990,8 @@ fun GatesCard(act: MainActivity) {
                 val n = name.trim()
                 // put the result in place (edit) or append (add); radius is kept when editing
                 val put: (Double, Double) -> Unit = { lat, lon ->
-                    if (editing) act.saveGates(act.gates.mapIndexed { j, x -> if (j == editIndex) x.copy(name = n, lat = lat, lon = lon) else x })
-                    else act.saveGates(act.gates + Gate(n, lat, lon))
+                    if (editing) act.saveGates(act.gates.mapIndexed { j, x -> if (j == editIndex) x.copy(name = n, lat = lat, lon = lon, radius = radius) else x })
+                    else act.saveGates(act.gates + Gate(n, lat, lon, radius))
                     adding = null
                 }
                 when (src) {
