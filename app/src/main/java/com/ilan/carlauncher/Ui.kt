@@ -843,7 +843,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.12", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.13", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
@@ -871,7 +871,9 @@ fun ToggleRow(label: String, value: Boolean, set: (Boolean) -> Unit) {
 fun GatesCard(act: MainActivity) {
     val ctx = LocalContext.current
     var enabled by remember { mutableStateOf(GateStore.enabled(ctx)) }
-    var adding by remember { mutableStateOf<String?>(null) }   // "here" | "address" | null
+    var adding by remember { mutableStateOf<String?>(null) }   // "here" | "address" | "edit" | null
+    var editIndex by remember { mutableIntStateOf(-1) }
+    var locMode by remember { mutableStateOf("keep") }          // edit: "keep" | "here" | "address"
     var name by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -888,6 +890,9 @@ fun GatesCard(act: MainActivity) {
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("🔒", fontSize = 20.sp); Spacer(Modifier.width(8.dp))
                 Text(g.name, color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                IconButton(onClick = {
+                    editIndex = i; name = g.name; address = ""; locMode = "keep"; error = null; adding = "edit"
+                }) { Icon(Icons.Filled.Edit, "עריכה", tint = Accent) }
                 IconButton(onClick = { act.saveGates(act.gates.filterIndexed { j, _ -> j != i }) }) {
                     Icon(Icons.Filled.Delete, null, tint = Red)
                 }
@@ -910,31 +915,59 @@ fun GatesCard(act: MainActivity) {
     }
 
     val mode = adding ?: return
+    val editing = mode == "edit"
+    val old = act.gates.getOrNull(editIndex)
+    if (editing && old == null) { adding = null; return }
+    // which location source applies right now
+    val src = if (editing) locMode else mode
     AlertDialog(
         onDismissRequest = { if (!busy) adding = null },
         containerColor = CardBg,
-        title = { Text(if (mode == "here") "שער במיקום הנוכחי" else "שער לפי כתובת", color = TextMain) },
+        title = { Text(when (mode) { "here" -> "שער במיקום הנוכחי"; "address" -> "שער לפי כתובת"; else -> "עריכת שער" }, color = TextMain) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (mode == "here") Text("עמוד ליד השער ותן לו שם.", color = TextDim, fontSize = 14.sp)
                 OutlinedTextField(name, { name = it }, label = { Text("שם השער") }, singleLine = true)
-                if (mode == "address") OutlinedTextField(address, { address = it }, label = { Text("כתובת (רחוב, מספר, עיר)") }, singleLine = true)
+                if (editing) {
+                    Text("מיקום השער", color = TextMain, fontSize = 15.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(locMode == "keep", { locMode = "keep" }, label = { Text("ללא שינוי") })
+                        FilterChip(locMode == "here", { locMode = "here" }, label = { Text("📍 המיקום הנוכחי") },
+                            enabled = ctx.hasPerm(android.Manifest.permission.ACCESS_FINE_LOCATION))
+                        FilterChip(locMode == "address", { locMode = "address" }, label = { Text("🏠 כתובת") })
+                    }
+                    if (locMode == "here") Text("עמוד ליד השער לפני השמירה.", color = TextDim, fontSize = 13.sp)
+                    TextButton(onClick = { runCatching {
+                        ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("geo:${old!!.lat},${old.lon}?q=${old.lat},${old.lon}(${android.net.Uri.encode(old.name)})"))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } }) { Text("🗺 הצג את המיקום השמור במפה") }
+                }
+                if (src == "address") OutlinedTextField(address, { address = it }, label = { Text("כתובת (רחוב, מספר, עיר)") }, singleLine = true)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = Red, fontSize = 14.sp) }
             }
         },
         confirmButton = {
-            Button(enabled = !busy && name.isNotBlank() && (mode == "here" || address.isNotBlank()), onClick = {
-                busy = true; error = null
+            Button(enabled = !busy && name.isNotBlank() && (src != "address" || address.isNotBlank()), onClick = {
+                error = null
                 val n = name.trim()
-                if (mode == "here") currentLocation(ctx) { loc ->
-                    busy = false
-                    if (loc == null) error = "לא התקבל מיקום – בדוק שה-GPS דולק"
-                    else { act.saveGates(act.gates + Gate(n, loc.latitude, loc.longitude)); adding = null }
-                } else geocode(ctx, address.trim()) { lat, lon ->
-                    busy = false
-                    if (lat == null || lon == null) error = "הכתובת לא נמצאה"
-                    else { act.saveGates(act.gates + Gate(n, lat, lon)); adding = null }
+                // put the result in place (edit) or append (add); radius is kept when editing
+                val put: (Double, Double) -> Unit = { lat, lon ->
+                    if (editing) act.saveGates(act.gates.mapIndexed { j, x -> if (j == editIndex) x.copy(name = n, lat = lat, lon = lon) else x })
+                    else act.saveGates(act.gates + Gate(n, lat, lon))
+                    adding = null
+                }
+                when (src) {
+                    "keep" -> put(old!!.lat, old.lon)
+                    "here" -> { busy = true; currentLocation(ctx) { loc ->
+                        busy = false
+                        if (loc == null) error = "לא התקבל מיקום – בדוק שה-GPS דולק" else put(loc.latitude, loc.longitude)
+                    } }
+                    else -> { busy = true; geocode(ctx, address.trim()) { lat, lon ->
+                        busy = false
+                        if (lat == null || lon == null) error = "הכתובת לא נמצאה" else put(lat, lon)
+                    } }
                 }
             }) { Text("שמור") }
         },
