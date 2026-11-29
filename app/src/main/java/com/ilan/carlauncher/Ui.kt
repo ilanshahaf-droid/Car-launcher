@@ -267,9 +267,8 @@ fun ClockHeader(act: MainActivity) {
         Spacer(Modifier.weight(1f))
         val car = remember(act.refreshTick) { act.prefs.carName }
         // Exit button
-        Box(Modifier.size(46.dp).clip(CircleShape).background(CardBg2).clickable { act.exitApp() },
-            contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.Close, "יציאה", tint = Red, modifier = Modifier.size(24.dp))
+        Box(Modifier.size(48.dp).clip(CircleShape).clickable { act.exitApp() }, contentAlignment = Alignment.Center) {
+            PowerButtonGlyph(48.dp)
         }
         Spacer(Modifier.width(8.dp))
         // Bluetooth button: shows the device that started this drive; opens the phone's Bluetooth settings
@@ -849,7 +848,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.15", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.16", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
@@ -1036,5 +1035,32 @@ fun MusicSettingsCard(act: MainActivity) {
             }
         }
         Text("כשמשהו כבר מתנגן, הנגן מציג אותו בכל מקרה.", color = TextDim, fontSize = 12.sp)
+    }
+}
+
+/** Classic glossy red power button with the white power symbol. */
+@Composable
+fun PowerButtonGlyph(size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val r = this.size.minDimension / 2f
+        val c = center
+        // body: red with a darker rim
+        drawCircle(Color(0xFF9B0000), r, c)
+        drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(
+            listOf(Color(0xFFFF3B3B), Color(0xFFE00000), Color(0xFFB30000)),
+            center = Offset(c.x, c.y - r * .25f), radius = r * 1.1f), r * .92f, c)
+        // gloss on the upper half
+        drawOval(androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = .45f), Color.White.copy(alpha = 0f)),
+            startY = c.y - r * .85f, endY = c.y),
+            topLeft = Offset(c.x - r * .62f, c.y - r * .85f), size = Size(r * 1.24f, r * .8f))
+        // power symbol
+        val stroke = r * .2f
+        val ar = r * .5f
+        drawArc(Color.White, startAngle = -60f, sweepAngle = 300f, useCenter = false,
+            topLeft = Offset(c.x - ar, c.y - ar + r * .05f), size = Size(ar * 2, ar * 2),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        drawLine(Color.White, Offset(c.x, c.y - r * .62f), Offset(c.x, c.y - r * .05f),
+            strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
     }
 }
