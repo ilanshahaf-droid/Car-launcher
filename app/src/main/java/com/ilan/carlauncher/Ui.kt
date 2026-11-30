@@ -87,8 +87,10 @@ fun CarApp(act: MainActivity) {
                 if (act.multiWindow) {
                     // Split screen next to the map: one compact column + slim bottom bar, in both orientations
                     Column(Modifier.fillMaxSize()) {
+                        // keep normal text size; shrink only if the window is really narrow
                         val d = LocalDensity.current
-                        CompositionLocalProvider(LocalDensity provides Density(d.density * .8f, d.fontScale)) {
+                        val f = if (maxWidth < 340.dp) .85f else 1f
+                        CompositionLocalProvider(LocalDensity provides Density(d.density * f, d.fontScale)) {
                             Box(Modifier.weight(1f).fillMaxWidth()) {
                                 when (screen) {
                                     "home" -> Dashboard(act, false) { screen = "settings" }
@@ -136,9 +138,9 @@ fun NavBar(act: MainActivity, vertical: Boolean, screen: String, compact: Boolea
             .background(if (b.selected) Accent.copy(alpha = .22f) else CardBg)
             .clickable { b.onClick() },
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(b.icon, b.label, tint = b.tint, modifier = Modifier.size(if (compact) 24.dp else 34.dp))
+            Icon(b.icon, b.label, tint = b.tint, modifier = Modifier.size(if (compact) 28.dp else 34.dp))
             Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
-            Text(b.label, color = TextMain, fontSize = if (compact) 11.sp else 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(b.label, color = TextMain, fontSize = if (compact) 13.sp else 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
     if (vertical) {
@@ -149,7 +151,7 @@ fun NavBar(act: MainActivity, vertical: Boolean, screen: String, compact: Boolea
     } else {
         Row(Modifier.fillMaxWidth().background(RailBg).padding(if (compact) 5.dp else 8.dp),
             horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp)) {
-            items.forEach { tile(it, Modifier.weight(1f).height(if (compact) 56.dp else 84.dp)) }
+            items.forEach { tile(it, Modifier.weight(1f).height(if (compact) 64.dp else 84.dp)) }
         }
     }
 }
@@ -866,7 +868,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.17", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.17.1", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
