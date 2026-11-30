@@ -85,6 +85,22 @@ fun LayoutEditor(act: MainActivity, landscape: Boolean, back: () -> Unit) {
             }
         }
 
+        CarCard(title = "שעון, יום ותאריך") {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Bg).padding(4.dp)) { ClockHeader(act) }
+            Spacer(Modifier.height(8.dp))
+            Text("גופן", color = TextMain)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Look.fonts.forEach { (k, label) ->
+                    FilterChip(Look.clockFont == k, { Look.clockFont = k; Look.save(ctx) },
+                        label = { Text(label, fontFamily = clockFontFamily(k)) })
+                }
+            }
+            ClockStyleRows("שעה", Look.timeScale, Look.timeBold, Look.timeColor,
+                { Look.timeScale = it }, { Look.timeBold = it; Look.save(ctx) }, { Look.timeColor = it; Look.save(ctx) }, { Look.save(ctx) })
+            ClockStyleRows("יום ותאריך", Look.dateScale, Look.dateBold, Look.dateColor,
+                { Look.dateScale = it }, { Look.dateBold = it; Look.save(ctx) }, { Look.dateColor = it; Look.save(ctx) }, { Look.save(ctx) })
+        }
+
         CarCard(title = "מסך לרוחב") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("צד סרגל הכפתורים:", color = TextMain, modifier = Modifier.padding(end = 8.dp))
@@ -172,6 +188,31 @@ private fun MiniPreview(act: MainActivity, landscape: Boolean) {
             }
             // block touches on the miniature
             Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {})
+        }
+    }
+}
+
+@Composable
+private fun ClockStyleRows(title: String, scale: Float, bold: Boolean, color: Int,
+                           setScale: (Float) -> Unit, setBold: (Boolean) -> Unit, setColor: (Int) -> Unit, done: () -> Unit) {
+    HorizontalDivider(color = CardBg2, modifier = Modifier.padding(vertical = 8.dp))
+    Text(title, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("גודל", color = TextDim, fontSize = 13.sp)
+        Slider(scale, setScale, valueRange = 0.6f..1.6f, onValueChangeFinished = done, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+        Text("${(scale * 100).toInt()}%", color = TextDim, fontSize = 13.sp)
+    }
+    ToggleRow("כתב מודגש (בולד)", bold, setBold)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("צבע", color = TextDim, fontSize = 13.sp)
+        Look.clockColors.forEach { c ->
+            val shown = if (c == 0) TextMain else Color(c)
+            Box(Modifier.size(34.dp).clip(CircleShape).background(shown)
+                .border(3.dp, if (color == c) Accent else CardBg2, CircleShape).clickable { setColor(c) },
+                contentAlignment = Alignment.Center) {
+                if (c == 0) Text("A", color = Bg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }

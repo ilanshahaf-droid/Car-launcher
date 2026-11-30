@@ -277,11 +277,19 @@ fun ClockHeader(act: MainActivity) {
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
     val he = Locale("he", "IL")
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(SimpleDateFormat("HH:mm", he).format(Date(now)), color = TextMain, fontSize = 52.sp, fontWeight = FontWeight.Light)
+        val family = clockFontFamily()
+        val tColor = if (Look.timeColor == 0) TextMain else Color(Look.timeColor)
+        val dColor = if (Look.dateColor == 0) TextMain else Color(Look.dateColor)
+        val dDim = if (Look.dateColor == 0) TextDim else Color(Look.dateColor).copy(alpha = .8f)
+        Text(SimpleDateFormat("HH:mm", he).format(Date(now)), color = tColor, fontSize = (52 * Look.timeScale).sp,
+            fontWeight = if (Look.timeBold) FontWeight.Bold else FontWeight.Light, fontFamily = family, maxLines = 1)
         Spacer(Modifier.width(14.dp))
         Column {
-            Text(SimpleDateFormat("EEEE", he).format(Date(now)), color = TextMain, fontSize = 18.sp)
-            Text(SimpleDateFormat("d בMMMM", he).format(Date(now)), color = TextDim, fontSize = 15.sp)
+            val w = if (Look.dateBold) FontWeight.Bold else FontWeight.Normal
+            Text(SimpleDateFormat("EEEE", he).format(Date(now)), color = dColor, fontSize = (18 * Look.dateScale).sp,
+                fontWeight = w, fontFamily = family, maxLines = 1)
+            Text(SimpleDateFormat("d בMMMM", he).format(Date(now)), color = dDim, fontSize = (15 * Look.dateScale).sp,
+                fontWeight = w, fontFamily = family, maxLines = 1)
         }
         Spacer(Modifier.weight(1f))
         val car = remember(act.refreshTick) { act.prefs.carName }
@@ -869,7 +877,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.17.1", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.18", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
@@ -1084,4 +1092,12 @@ fun PowerButtonGlyph(size: Dp) {
         drawLine(Color.White, Offset(c.x, c.y - r * .62f), Offset(c.x, c.y - r * .05f),
             strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
     }
+}
+
+fun clockFontFamily(key: String = Look.clockFont): androidx.compose.ui.text.font.FontFamily = when (key) {
+    "sans" -> androidx.compose.ui.text.font.FontFamily.SansSerif
+    "serif" -> androidx.compose.ui.text.font.FontFamily.Serif
+    "mono" -> androidx.compose.ui.text.font.FontFamily.Monospace
+    "cursive" -> androidx.compose.ui.text.font.FontFamily.Cursive
+    else -> androidx.compose.ui.text.font.FontFamily.Default
 }

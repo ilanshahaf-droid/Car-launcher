@@ -62,6 +62,19 @@ object Look {
     var accent by mutableStateOf(accents[0])
     var sections by mutableStateOf(defaultSections)
     var railLeft by mutableStateOf(true)
+    // ---- clock / date style ----
+    var timeScale by mutableStateOf(1f)
+    var timeBold by mutableStateOf(false)
+    var timeColor by mutableStateOf(0)      // 0 = theme text colour
+    var dateScale by mutableStateOf(1f)
+    var dateBold by mutableStateOf(false)
+    var dateColor by mutableStateOf(0)
+    var clockFont by mutableStateOf("default")   // default | sans | serif | mono | cursive
+
+    val fonts = linkedMapOf("default" to "רגיל", "sans" to "נקי", "serif" to "קלאסי", "mono" to "דיגיטלי", "cursive" to "כתב יד")
+    val clockColors = listOf(0, 0xFFFFFFFF.toInt(), 0xFF8AB4F8.toInt(), 0xFF2DD4BF.toInt(), 0xFF25D366.toInt(),
+        0xFFFBBF24.toInt(), 0xFFFB923C.toInt(), 0xFFF472B6.toInt(), 0xFFA78BFA.toInt(), 0xFFF87171.toInt())
+
     /** Landscape: tiles per row (1–4) */
     var perRow by mutableStateOf(2)
     /** Width share of the second (left) column in landscape, 0.3..0.7 */
@@ -77,6 +90,9 @@ object Look {
         accent = Color(sp.getInt("accent", accents[0].toArgb()))
         railLeft = sp.getBoolean("railLeft", true)
         perRow = sp.getInt("perRow", 2).coerceIn(1, 4)
+        timeScale = sp.getFloat("timeScale", 1f); timeBold = sp.getBoolean("timeBold", false); timeColor = sp.getInt("timeColor", 0)
+        dateScale = sp.getFloat("dateScale", 1f); dateBold = sp.getBoolean("dateBold", false); dateColor = sp.getInt("dateColor", 0)
+        clockFont = sp.getString("clockFont", "default") ?: "default"
         split = sp.getFloat("split", 0.53f)
         val raw = sp.getString("sections", null)
         if (raw != null) runCatching {
@@ -108,6 +124,9 @@ object Look {
             .putInt("accent", accent.toArgb())
             .putBoolean("railLeft", railLeft)
             .putInt("perRow", perRow)
+            .putFloat("timeScale", timeScale).putBoolean("timeBold", timeBold).putInt("timeColor", timeColor)
+            .putFloat("dateScale", dateScale).putBoolean("dateBold", dateBold).putInt("dateColor", dateColor)
+            .putString("clockFont", clockFont)
             .putFloat("split", split)
             .putString("sections", arr.toString())
             .apply()
@@ -140,6 +159,7 @@ object Look {
 
     fun reset(ctx: Context) {
         choice = "dark"; accent = accents[0]; sections = defaultSections; railLeft = true; perRow = 2; split = 0.53f
+        timeScale = 1f; timeBold = false; timeColor = 0; dateScale = 1f; dateBold = false; dateColor = 0; clockFont = "default"
         save(ctx)
     }
 }
