@@ -75,6 +75,7 @@ fun CarApp(act: MainActivity) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             BoxWithConstraints(Modifier.fillMaxSize().background(Bg).systemBarsPadding()) {
                 val landscape = maxWidth > maxHeight
+                val narrow = maxWidth < 340.dp
                 val content: @Composable (Modifier) -> Unit = { m ->
                     Box(m) {
                         when (screen) {
@@ -89,7 +90,7 @@ fun CarApp(act: MainActivity) {
                     Column(Modifier.fillMaxSize()) {
                         // keep normal text size; shrink only if the window is really narrow
                         val d = LocalDensity.current
-                        val f = if (maxWidth < 340.dp) .85f else 1f
+                        val f = if (narrow) .85f else 1f
                         CompositionLocalProvider(LocalDensity provides Density(d.density * f, d.fontScale)) {
                             Box(Modifier.weight(1f).fillMaxWidth()) {
                                 when (screen) {
