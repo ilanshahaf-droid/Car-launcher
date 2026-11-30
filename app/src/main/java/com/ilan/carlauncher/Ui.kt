@@ -84,7 +84,22 @@ fun CarApp(act: MainActivity) {
                         }
                     }
                 }
-                if (landscape) {
+                if (act.multiWindow) {
+                    // Split screen next to the map: one compact column + slim bottom bar, in both orientations
+                    Column(Modifier.fillMaxSize()) {
+                        val d = LocalDensity.current
+                        CompositionLocalProvider(LocalDensity provides Density(d.density * .8f, d.fontScale)) {
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                when (screen) {
+                                    "home" -> Dashboard(act, false) { screen = "settings" }
+                                    "layout" -> LayoutEditor(act, false) { screen = "settings" }
+                                    else -> SettingsScreen(act, openLayout = { screen = "layout" }) { screen = "home" }
+                                }
+                            }
+                        }
+                        NavBar(act, vertical = false, screen, compact = true) { screen = it }
+                    }
+                } else if (landscape) {
                     // RTL row: first child is on the right. Default rail on the left (driver side in Israel)
                     Row(Modifier.fillMaxSize()) {
                         if (!Look.railLeft) NavBar(act, vertical = true, screen) { screen = it }
@@ -105,7 +120,7 @@ fun CarApp(act: MainActivity) {
 
 /** Bottom bar (portrait) or side bar (landscape): the same 4 large, labelled buttons. */
 @Composable
-fun NavBar(act: MainActivity, vertical: Boolean, screen: String, go: (String) -> Unit) {
+fun NavBar(act: MainActivity, vertical: Boolean, screen: String, compact: Boolean = false, go: (String) -> Unit) {
     data class B(val label: String, val icon: ImageVector, val tint: Color, val selected: Boolean, val onClick: () -> Unit)
     val items = listOf(
         B("בית", Icons.Filled.Home, Accent, screen == "home") { go("home") },
@@ -121,9 +136,9 @@ fun NavBar(act: MainActivity, vertical: Boolean, screen: String, go: (String) ->
             .background(if (b.selected) Accent.copy(alpha = .22f) else CardBg)
             .clickable { b.onClick() },
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(b.icon, b.label, tint = b.tint, modifier = Modifier.size(34.dp))
-            Spacer(Modifier.height(4.dp))
-            Text(b.label, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Icon(b.icon, b.label, tint = b.tint, modifier = Modifier.size(if (compact) 24.dp else 34.dp))
+            Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
+            Text(b.label, color = TextMain, fontSize = if (compact) 11.sp else 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
     if (vertical) {
@@ -132,8 +147,9 @@ fun NavBar(act: MainActivity, vertical: Boolean, screen: String, go: (String) ->
             items.forEach { tile(it, Modifier.weight(1f).fillMaxWidth()) }
         }
     } else {
-        Row(Modifier.fillMaxWidth().background(RailBg).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items.forEach { tile(it, Modifier.weight(1f).height(84.dp)) }
+        Row(Modifier.fillMaxWidth().background(RailBg).padding(if (compact) 5.dp else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp)) {
+            items.forEach { tile(it, Modifier.weight(1f).height(if (compact) 56.dp else 84.dp)) }
         }
     }
 }
@@ -822,6 +838,8 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
                 Spacer(Modifier.width(8.dp))
                 FilterChip(nav == "maps", { nav = "maps"; p.navApp = "maps" }, label = { Text("Google Maps") })
             }
+            var split by remember { mutableStateOf(p.splitNav) }
+            ToggleRow("פתח את הניווט במסך מפוצל (מפה + מצב נהיגה)", split) { split = it; p.splitNav = it }
         }
 
         CarCard(title = "מועדפים") {
@@ -848,7 +866,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.16", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.17", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

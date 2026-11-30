@@ -179,14 +179,26 @@ fun Context.navigateTo(address: String, app: String) {
     val i = if (app == "waze" && installed("com.waze"))
         Intent(Intent.ACTION_VIEW, Uri.parse("https://waze.com/ul?q=$q&navigate=yes")).setPackage("com.waze")
     else Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$q")).setPackage("com.google.android.apps.maps")
-    runCatching { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        .onFailure { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$q")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    runCatching { startActivity(i.addFlags(navFlags())) }
+        .onFailure { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$q")).addFlags(navFlags())) } }
+}
+
+/** NEW_TASK, plus LAUNCH_ADJACENT (split screen) when enabled. Android 12L+ can enter split screen from full screen. */
+fun Context.navFlags(): Int {
+    var f = Intent.FLAG_ACTIVITY_NEW_TASK
+    if (Prefs(this).splitNav && Build.VERSION.SDK_INT >= 24) f = f or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT
+    return f
+}
+
+private fun Context.openNavApp(pkg: String): Boolean {
+    val i = packageManager.getLaunchIntentForPackage(pkg) ?: return false
+    return runCatching { startActivity(i.addFlags(navFlags())) }.isSuccess
 }
 
 fun Context.openNav(app: String) {
-    if (app == "waze" && openApp("com.waze")) return
-    if (openApp("com.google.android.apps.maps")) return
-    openApp("com.waze")
+    if (app == "waze" && openNavApp("com.waze")) return
+    if (openNavApp("com.google.android.apps.maps")) return
+    openNavApp("com.waze")
 }
 
 fun Context.call(number: String) {

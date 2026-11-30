@@ -34,6 +34,8 @@ class MainActivity : ComponentActivity() {
     /** Bumped on resume / after permission changes so the UI re-reads statuses. */
     var refreshTick by mutableIntStateOf(0)
     var favorites by mutableStateOf<List<Favorite>>(emptyList())
+    /** True while driving mode shares the screen (split screen with the map) */
+    var multiWindow by mutableStateOf(false)
     var gates by mutableStateOf<List<Gate>>(emptyList())
 
     fun saveGates(list: List<Gate>) {
@@ -99,8 +101,13 @@ class MainActivity : ComponentActivity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    override fun onResume() { super.onResume(); visible = true; refreshTick++; Launch.cancelNotice(this); GateWatchService.start(this) }
+    override fun onResume() { super.onResume(); visible = true; multiWindow = isInMultiWindowMode; refreshTick++; Launch.cancelNotice(this); GateWatchService.start(this) }
     override fun onPause() { super.onPause(); visible = false }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        multiWindow = isInMultiWindowMode
+    }
     override fun onDestroy() {
         runCatching { unregisterReceiver(closeReceiver) }
         if (isFinishing) GateWatchService.stop(this)

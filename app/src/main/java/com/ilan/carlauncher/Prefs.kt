@@ -45,6 +45,11 @@ class Prefs(ctx: Context) {
         get() = sp.getString("navApp", "waze") ?: "waze"
         set(v) = sp.edit().putString("navApp", v).apply()
 
+    /** Open the navigation app in split screen next to driving mode */
+    var splitNav: Boolean
+        get() = sp.getBoolean("splitNav", true)
+        set(v) = sp.edit().putBoolean("splitNav", v).apply()
+
     var autoLaunch: Boolean
         get() = sp.getBoolean("autoLaunch", true)
         set(v) = sp.edit().putBoolean("autoLaunch", v).apply()
