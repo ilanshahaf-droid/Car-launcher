@@ -626,7 +626,12 @@ fun WhatsAppCard(act: MainActivity) {
             Row(verticalAlignment = Alignment.Top) {
                 Avatar(m.chat, 46.dp)
                 Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f).clickable { act.openMessage(m) }) {
+                // 1st tap on a cut message shows it in full, next tap opens WhatsApp
+                var expanded by remember(m.key) { mutableStateOf(false) }
+                var cut by remember(m.key) { mutableStateOf(false) }
+                Column(Modifier.weight(1f).clickable {
+                    if (!expanded && (cut || m.lines.size > 3)) expanded = true else act.openMessage(m)
+                }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (m.isGroup) Text("👥 ", fontSize = 13.sp)
                         Text(m.chat, color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
@@ -640,10 +645,15 @@ fun WhatsAppCard(act: MainActivity) {
                             }
                         }
                     }
-                    val shown = if (m.lines.isEmpty()) listOf(m.text) else m.lines.takeLast(3)
+                    val all = if (m.lines.isEmpty()) listOf(m.text) else m.lines
+                    val shown = if (expanded) all else all.takeLast(3)
                     shown.forEach { line ->
-                        Text(line, color = TextDim, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(line, color = if (expanded) TextMain else TextDim, fontSize = 15.sp,
+                            maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { if (it.hasVisualOverflow) cut = true })
                     }
+                    if (!expanded && (cut || m.lines.size > 3)) Text("הקש להצגת ההודעה המלאה", color = WaGreen, fontSize = 12.sp)
+                    if (expanded) Text("הקש שוב לפתיחה בוואטסאפ", color = WaGreen, fontSize = 12.sp)
                 }
                 Spacer(Modifier.width(6.dp))
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -877,10 +887,10 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
         GatesCard(act)
 
         CarCard(title = "כללי") {
-            ToggleRow("הקרא הודעות חדשות בקול", readAloud) { readAloud = it; p.readAloud = it }
+            ToggleRow("הקרא הודעות חדשות בקול (לא בזמן שמתנגנת מוזיקה)", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.18.1", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.19", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

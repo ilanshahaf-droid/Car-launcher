@@ -175,7 +175,7 @@ class NotifListener : NotificationListenerService() {
         val prev = old.firstOrNull { it.key == m.key }
         if (prev != null && prev.text == m.text && prev.lines == m.lines) return
         _messages.value = (listOf(m) + old.filterNot { it.key == m.key }).sortedByDescending { it.time }.take(40)
-        if (announce && prev == null && MainActivity.visible && Prefs(this).readAloud) {
+        if (announce && prev == null && MainActivity.visible && Prefs(this).readAloud && !musicPlaying()) {
             Speaker.say(this, "מייל חדש מ$sender. $subject")
         }
     }
@@ -228,12 +228,15 @@ class NotifListener : NotificationListenerService() {
         if (prev != null && prev.text == m.text && prev.lines.size == m.lines.size) return
         _messages.value = (listOf(m) + old.filterNot { it.key == m.key }).sortedByDescending { it.time }.take(30)
 
-        if (announce && MainActivity.visible && Prefs(this).readAloud) {
+        if (announce && MainActivity.visible && Prefs(this).readAloud && !musicPlaying()) {
             val newLine = if (isGroup) "$sender בקבוצה $chat" else chat
             Speaker.say(this, "הודעה מ$newLine. $text")
         }
     }
 }
+
+/** Don't read messages aloud over music / podcasts */
+fun musicPlaying() = NotifListener.media.value?.playing == true
 
 /** Fill the RemoteInput of a notification reply action and send it. */
 fun sendReply(ctx: Context, action: Notification.Action, text: String): Boolean = runCatching {
