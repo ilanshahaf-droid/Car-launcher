@@ -557,7 +557,9 @@ fun MessagesCard(act: MainActivity) {
         list.take(5).forEachIndexed { i, m ->
             if (i > 0) HorizontalDivider(color = CardBg2, modifier = Modifier.padding(vertical = 6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).clickable { act.openMessage(m) }) {
+                var expanded by remember(m.key) { mutableStateOf(false) }
+                var cut by remember(m.key) { mutableStateOf(false) }
+                Column(Modifier.weight(1f).clickable { if (!expanded && cut) expanded = true else act.openMessage(m) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val wa = m.pkg.startsWith("com.whatsapp")
                         Box(Modifier.clip(RoundedCornerShape(6.dp)).background(if (wa) Green.copy(alpha = .2f) else Orange.copy(alpha = .2f))
@@ -570,7 +572,11 @@ fun MessagesCard(act: MainActivity) {
                         Spacer(Modifier.width(6.dp))
                         Text(timeAgo(m.time), color = TextDim, fontSize = 12.sp)
                     }
-                    Text(m.text, color = TextDim, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(m.text, color = if (expanded) TextMain else TextDim, fontSize = 15.sp,
+                        maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (it.hasVisualOverflow) cut = true })
+                    if (!expanded && cut) Text("הקש להצגת ההודעה המלאה", color = Orange, fontSize = 12.sp)
+                    if (expanded) Text("הקש שוב לפתיחה באפליקציית ההודעות", color = Orange, fontSize = 12.sp)
                 }
                 Spacer(Modifier.width(6.dp))
                 RoundBtn(44.dp, CardBg2, { Speaker.say(act, m.spoken()) }) { Text("🔊", fontSize = 18.sp) }
@@ -704,15 +710,24 @@ fun GmailCard(act: MainActivity) {
             Row(verticalAlignment = Alignment.Top) {
                 Avatar(m.chat, 42.dp)
                 Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f).clickable { act.openMessage(m) }) {
+                var expanded by remember(m.key) { mutableStateOf(false) }
+                var cut by remember(m.key) { mutableStateOf(false) }
+                Column(Modifier.weight(1f).clickable { if (!expanded && cut) expanded = true else act.openMessage(m) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(m.chat, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Spacer(Modifier.width(6.dp))
                         Text(timeAgo(m.time), color = TextDim, fontSize = 12.sp)
                     }
-                    if (m.text.isNotBlank()) Text(m.text, color = TextMain, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    m.lines.firstOrNull()?.let { Text(it, color = TextDim, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    val mx = if (expanded) Int.MAX_VALUE else 1
+                    if (m.text.isNotBlank()) Text(m.text, color = TextMain, fontSize = 14.sp, maxLines = mx, overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (it.hasVisualOverflow) cut = true })
+                    m.lines.firstOrNull()?.let {
+                        Text(it, color = if (expanded) TextMain else TextDim, fontSize = 13.sp, maxLines = if (expanded) Int.MAX_VALUE else 2,
+                            overflow = TextOverflow.Ellipsis, onTextLayout = { r -> if (r.hasVisualOverflow) cut = true })
+                    }
+                    if (!expanded && cut) Text("הקש להצגת המייל המלא", color = GmailRed, fontSize = 12.sp)
+                    if (expanded) Text("הקש שוב לפתיחה בג'ימייל", color = GmailRed, fontSize = 12.sp)
                 }
                 Spacer(Modifier.width(6.dp))
                 RoundBtn(42.dp, CardBg2, { Speaker.say(act, m.spoken()) }) { Text("🔊", fontSize = 17.sp) }
@@ -753,7 +768,12 @@ fun ReplyDialog(act: MainActivity) {
 fun AgendaCard(act: MainActivity, items: List<AgendaItem>) {
     val ctx = LocalContext.current
     val hasPerm = remember(act.refreshTick) { ctx.hasPerm(android.Manifest.permission.READ_CALENDAR) }
-    CarCard(title = "סדר יום") {
+    var showAll by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(CardBg).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("סדר יום", color = TextDim, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            if (hasPerm) TextButton(onClick = { showAll = true }) { Text("📅 כל סדר היום", color = Accent, fontSize = 14.sp) }
+        }
         if (!hasPerm) Text("אשר גישה ליומן בהגדרות", color = TextDim, fontSize = 15.sp, modifier = Modifier.clickable { act.requestRuntimePerms() })
         else if (items.isEmpty()) Text("אין עוד אירועים היום 🎉", color = TextDim, fontSize = 15.sp)
         val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
@@ -763,8 +783,8 @@ fun AgendaCard(act: MainActivity, items: List<AgendaItem>) {
                 val live = e.begin <= now
                 Box(Modifier.width(4.dp).height(38.dp).clip(RoundedCornerShape(2.dp)).background(if (live) Green else Accent))
                 Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f).clickable { if (!act.openApp("com.ilan.reminders")) act.openApp("com.samsung.android.calendar") }) {
-                    Text(e.title, color = TextMain, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f).clickable { showAll = true }) {
+                    Text(e.title, color = TextMain, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text((if (live) "עכשיו · עד " + fmt.format(Date(e.end)) else fmt.format(Date(e.begin)) + "–" + fmt.format(Date(e.end))) +
                         (if (e.location.isNotBlank()) " · ${e.location}" else ""),
                         color = TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -777,6 +797,7 @@ fun AgendaCard(act: MainActivity, items: List<AgendaItem>) {
             }
         }
     }
+    if (showAll) AgendaDialog(act) { showAll = false }
 }
 
 // ---------- settings ----------
@@ -890,7 +911,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול (לא בזמן שמתנגנת מוזיקה)", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.19", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.20", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
@@ -1113,4 +1134,54 @@ fun clockFontFamily(key: String = Look.clockFont): androidx.compose.ui.text.font
     "mono" -> androidx.compose.ui.text.font.FontFamily.Monospace
     "cursive" -> androidx.compose.ui.text.font.FontFamily.Cursive
     else -> androidx.compose.ui.text.font.FontFamily.Default
+}
+
+@Composable
+fun AgendaDialog(act: MainActivity, close: () -> Unit) {
+    var day by remember { mutableIntStateOf(0) }
+    val items = remember(day) { loadDay(act, day) }
+    val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+    val now = System.currentTimeMillis()
+    AlertDialog(
+        onDismissRequest = close,
+        containerColor = CardBg,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("סדר יום", color = TextMain, modifier = Modifier.weight(1f))
+                FilterChip(day == 0, { day = 0 }, label = { Text("היום") })
+                Spacer(Modifier.width(6.dp))
+                FilterChip(day == 1, { day = 1 }, label = { Text("מחר") })
+            }
+        },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                if (items.isEmpty()) Text("אין אירועים ביום הזה", color = TextDim, fontSize = 16.sp)
+                items.forEachIndexed { i, e ->
+                    if (i > 0) HorizontalDivider(color = CardBg2, modifier = Modifier.padding(vertical = 8.dp))
+                    val past = !e.allDay && e.end <= now
+                    val live = !e.allDay && e.begin <= now && e.end > now
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(4.dp).height(44.dp).clip(RoundedCornerShape(2.dp))
+                            .background(when { live -> Green; past -> CardBg2; else -> Accent }))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(if (e.allDay) "כל היום" else fmt.format(Date(e.begin)) + "–" + fmt.format(Date(e.end)) + if (live) " · עכשיו" else "",
+                                color = if (live) Green else TextDim, fontSize = 13.sp)
+                            Text(e.title, color = if (past) TextDim else TextMain, fontSize = 17.sp)
+                            if (e.location.isNotBlank()) Text(e.location, color = TextDim, fontSize = 14.sp)
+                        }
+                        if (e.location.isNotBlank() && !past) RoundBtn(42.dp, CardBg2, { close(); act.navigateTo(e.location, act.prefs.navApp) }) {
+                            Icon(Icons.Filled.LocationOn, null, tint = Color(0xFF33CCFF), modifier = Modifier.size(22.dp))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text("סגור", fontSize = 16.sp) } },
+        dismissButton = {
+            TextButton(onClick = { close(); if (!act.openApp("com.ilan.reminders")) act.openApp("com.samsung.android.calendar") }) {
+                Text("פתח ביומן", fontSize = 16.sp, color = TextDim)
+            }
+        },
+    )
 }

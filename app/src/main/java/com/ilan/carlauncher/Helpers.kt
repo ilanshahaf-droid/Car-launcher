@@ -238,3 +238,41 @@ fun exitDrivingMode(ctx: Context) {
 class ExitReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) = exitDrivingMode(ctx)
 }
+
+/** All events of a whole day (0 = today, 1 = tomorrow), including past and all-day ones, for the full agenda view. */
+fun loadDay(ctx: Context, dayOffset: Int): List<AgendaItem> {
+    if (!ctx.hasPerm(Manifest.permission.READ_CALENDAR)) return emptyList()
+    val day = Calendar.getInstance().apply {
+        add(Calendar.DAY_OF_YEAR, dayOffset)
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }
+    val start = day.timeInMillis
+    val end = start + 24 * 3600_000L
+    val y = day.get(Calendar.YEAR); val d = day.get(Calendar.DAY_OF_YEAR)
+    val utc = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+    val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
+        android.content.ContentUris.appendId(it, start - 24 * 3600_000L)
+        android.content.ContentUris.appendId(it, end + 24 * 3600_000L)
+    }.build()
+    val out = mutableListOf<AgendaItem>()
+    runCatching {
+        ctx.contentResolver.query(uri,
+            arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END,
+                CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_LOCATION),
+            null, null, CalendarContract.Instances.BEGIN + " ASC")?.use { c ->
+            while (c.moveToNext()) {
+                val item = AgendaItem(c.getString(0) ?: "", c.getLong(1), c.getLong(2), c.getInt(3) == 1, c.getString(4) ?: "")
+                val keep = if (item.allDay) {
+                    // all-day events are stored at UTC midnight: compare dates in UTC
+                    utc.timeInMillis = item.begin
+                    val firstDay = utc.get(Calendar.YEAR) * 400 + utc.get(Calendar.DAY_OF_YEAR)
+                    utc.timeInMillis = item.end - 1
+                    val lastDay = utc.get(Calendar.YEAR) * 400 + utc.get(Calendar.DAY_OF_YEAR)
+                    (y * 400 + d) in firstDay..lastDay
+                } else item.begin < end && item.end > start
+                if (keep) out += item
+            }
+        }
+    }
+    return out.sortedWith(compareBy({ !it.allDay }, { it.begin }))
+}
