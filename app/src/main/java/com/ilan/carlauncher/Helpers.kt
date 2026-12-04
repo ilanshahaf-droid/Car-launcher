@@ -291,3 +291,12 @@ fun loadDay(ctx: Context, dayOffset: Int): List<AgendaItem> {
     }
     return out.sortedWith(compareBy({ !it.allDay }, { it.begin }))
 }
+
+/** Navigate to exact coordinates (a saved place) with Waze or Google Maps. */
+fun Context.navigateToPoint(lat: Double, lon: Double, app: String) {
+    val i = if (app == "waze" && installed("com.waze"))
+        Intent(Intent.ACTION_VIEW, Uri.parse("https://waze.com/ul?ll=$lat,$lon&navigate=yes")).setPackage("com.waze")
+    else Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$lat,$lon")).setPackage("com.google.android.apps.maps")
+    runCatching { startActivity(i.addFlags(navFlags())) }
+        .onFailure { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon?q=$lat,$lon")).addFlags(navFlags())) } }
+}

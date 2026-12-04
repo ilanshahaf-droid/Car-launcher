@@ -412,7 +412,7 @@ fun BigTile(label: String, sub: String, color: Color, modifier: Modifier, icon: 
     Column(modifier.clip(RoundedCornerShape(18.dp)).background(CardBg2).clickable { onClick() }.padding(12.dp)) {
         Icon(icon, null, tint = color, modifier = Modifier.size(30.dp))
         Spacer(Modifier.height(6.dp))
-        Text(label, color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(sub, color = TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -422,6 +422,7 @@ fun NavCard(act: MainActivity, openSettings: () -> Unit) {
     val p = act.prefs
     val home = remember(act.refreshTick) { p.homeAddress }
     val work = remember(act.refreshTick) { p.workAddress }
+    var showPlaces by remember { mutableStateOf(false) }
     CarCard(title = "ניווט") {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             BigTile("הביתה", home.ifBlank { "הגדר כתובת" }, Accent, Modifier.weight(1f), Icons.Filled.Home) {
@@ -430,11 +431,78 @@ fun NavCard(act: MainActivity, openSettings: () -> Unit) {
             BigTile("לעבודה", work.ifBlank { "הגדר כתובת" }, Orange, Modifier.weight(1f), Icons.Filled.Build) {
                 if (work.isBlank()) openSettings() else act.navigateTo(work, p.navApp)
             }
+            BigTile("מועדפים", "מקומות שמורים", Color(0xFFFBBF24), Modifier.weight(1f), Icons.Filled.Star) { showPlaces = true }
             BigTile(if (p.navApp == "waze") "Waze" else "מפות", "חיפוש יעד", Color(0xFF33CCFF), Modifier.weight(1f), Icons.Filled.LocationOn) {
                 act.openNav(p.navApp)
             }
         }
     }
+    if (showPlaces) FavoritePlacesDialog(act) { showPlaces = false }
+}
+
+/** Saved places (from "הרכב שלי" → מקומות קבועים): tap to navigate, long-press + drag to reorder. */
+@Composable
+fun FavoritePlacesDialog(act: MainActivity, close: () -> Unit) {
+    val ctx = LocalContext.current
+    var dragIndex by remember { mutableIntStateOf(-1) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val stepPx = with(LocalDensity.current) { (58.dp + 6.dp).toPx() }
+    val haptic = LocalHapticFeedback.current
+    AlertDialog(
+        onDismissRequest = close,
+        containerColor = CardBg,
+        title = { Text("⭐ ניווט למקום שמור", color = TextMain) },
+        text = {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState(), enabled = dragIndex < 0)) {
+                if (CarStore.places.isEmpty()) Text("עוד אין מקומות שמורים. מוסיפים אותם ב\"הרכב שלי\" ← יומן נסיעות ← מקומות קבועים.",
+                    color = TextDim, fontSize = 15.sp)
+                else if (CarStore.places.size > 1) Text("לשינוי הסדר: לחיצה ארוכה וגרירה", color = TextDim, fontSize = 12.sp,
+                    modifier = Modifier.padding(bottom = 6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CarStore.places.forEachIndexed { i, pl ->
+                      key(pl.name + pl.lat + pl.lon) {
+                        val idx by rememberUpdatedState(i)
+                        val dragging = i == dragIndex
+                        Row(Modifier.fillMaxWidth().height(58.dp)
+                            .zIndex(if (dragging) 1f else 0f)
+                            .graphicsLayer { if (dragging) { translationY = dragOffset; scaleX = 1.03f; scaleY = 1.03f } }
+                            .clip(RoundedCornerShape(16.dp)).background(if (dragging) Accent.copy(alpha = .2f) else CardBg2)
+                            .pointerInput(Unit) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { dragIndex = idx; dragOffset = 0f; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        dragOffset += amount.y
+                                        val steps = (dragOffset / stepPx).roundToInt()
+                                        if (steps != 0 && dragIndex >= 0) {
+                                            val target = (dragIndex + steps).coerceIn(0, CarStore.places.lastIndex)
+                                            if (target != dragIndex) {
+                                                val l = CarStore.places.toMutableList(); l.add(target, l.removeAt(dragIndex))
+                                                CarStore.places = l
+                                                dragOffset -= (target - dragIndex) * stepPx
+                                                dragIndex = target
+                                            }
+                                        }
+                                    },
+                                    onDragEnd = { dragIndex = -1; dragOffset = 0f; CarStore.savePlaces(ctx, CarStore.places) },
+                                    onDragCancel = { dragIndex = -1; dragOffset = 0f; CarStore.savePlaces(ctx, CarStore.places) },
+                                )
+                            }
+                            .clickable { if (dragIndex < 0) { close(); act.navigateToPoint(pl.lat, pl.lon, act.prefs.navApp) } }
+                            .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (pl.work) "💼" else "📍", fontSize = 20.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(pl.name, color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Icon(Icons.Filled.KeyboardArrowLeft, null, tint = TextDim)
+                        }
+                      }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text("סגור", fontSize = 16.sp) } },
+    )
 }
 
 // ---------- favourites ----------
@@ -930,7 +998,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.24", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.25", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
