@@ -127,14 +127,14 @@ fun CarApp(act: MainActivity) {
 /** Bottom bar (portrait) or side bar (landscape): the same 4 large, labelled buttons. */
 @Composable
 fun NavBar(act: MainActivity, vertical: Boolean, screen: String, compact: Boolean = false, go: (String) -> Unit) {
+    var showApps by remember { mutableStateOf(false) }
+    if (showApps) FavAppsDialog(act) { showApps = false }
     data class B(val label: String, val icon: ImageVector, val tint: Color, val selected: Boolean, val onClick: () -> Unit)
     val items = listOf(
         B("בית", Icons.Filled.Home, Accent, screen == "home") { go("home") },
         B("טלפון", Icons.Filled.Call, Color(0xFF22C55E), false) { act.openDialer() },
         B("הגדרות", Icons.Filled.Settings, TextDim, screen == "settings" || screen == "layout") { go("settings") },
-        B("מוזיקה", Icons.Filled.PlayArrow, WaGreen, false) {
-            if (!act.openApp(musicPkg(act.prefs.musicButton))) act.openApp(NotifListener.media.value?.pkg ?: "")
-        },
+        B("אפליקציות", AppsIcon, Accent, false) { showApps = true },
         B("שערים", Icons.Filled.Lock, Color(0xFFF59E0B), false) { act.openPalGate() },
     )
     val tile: @Composable (B, Modifier) -> Unit = { b, m ->
@@ -998,7 +998,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.25", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.26", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
@@ -1171,7 +1171,7 @@ fun MusicSettingsCard(act: MainActivity) {
     var card by remember { mutableStateOf(act.prefs.musicCard) }
     var button by remember { mutableStateOf(act.prefs.musicButton) }
     CarCard(title = "אפליקציית מוזיקה") {
-        listOf("נגן המוזיקה במסך" to true, "כפתור המוזיקה בפס" to false).forEach { (label, isCard) ->
+        listOf("נגן המוזיקה במסך" to true).forEach { (label, isCard) ->
             Text(label, color = TextMain, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 MUSIC_APPS.forEach { (key, v) ->
