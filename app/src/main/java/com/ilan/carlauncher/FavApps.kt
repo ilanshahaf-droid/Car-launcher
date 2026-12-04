@@ -121,7 +121,7 @@ fun FavAppsDialog(act: MainActivity, close: () -> Unit) {
         containerColor = CardBg,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (edit) "עריכת אפליקציות" else "אפליקציות", color = TextMain, modifier = Modifier.weight(1f))
+                Text(if (edit) "עריכת יישומים" else "יישומים", color = TextMain, modifier = Modifier.weight(1f))
                 if (!edit) IconButton(onClick = { edit = true }) { Icon(Icons.Filled.Edit, "עריכה", tint = Accent) }
             }
         },

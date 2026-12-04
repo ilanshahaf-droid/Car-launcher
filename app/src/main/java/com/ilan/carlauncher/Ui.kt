@@ -134,7 +134,7 @@ fun NavBar(act: MainActivity, vertical: Boolean, screen: String, compact: Boolea
         B("בית", Icons.Filled.Home, Accent, screen == "home") { go("home") },
         B("טלפון", Icons.Filled.Call, Color(0xFF22C55E), false) { act.openDialer() },
         B("הגדרות", Icons.Filled.Settings, TextDim, screen == "settings" || screen == "layout") { go("settings") },
-        B("אפליקציות", AppsIcon, Accent, false) { showApps = true },
+        B("יישומים", AppsIcon, Accent, false) { showApps = true },
         B("שערים", Icons.Filled.Lock, Color(0xFFF59E0B), false) { act.openPalGate() },
     )
     val tile: @Composable (B, Modifier) -> Unit = { b, m ->
@@ -998,7 +998,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.26", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.26.1", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
