@@ -118,6 +118,7 @@ class MainActivity : ComponentActivity() {
         prefs = Prefs(this)
         favorites = prefs.favorites
         Look.load(this)
+        Parking.load(this)
         NotifListener.preferredPkg = musicPkg(prefs.musicCard)
         gates = GateStore.load(this)
         CarStore.load(this)
@@ -154,6 +155,7 @@ class MainActivity : ComponentActivity() {
             CloudSync.prefs(this).edit().putLong("lastAuto", System.currentTimeMillis()).apply()
             CloudSync.syncAsync(this)
         }
+        Weather.maybeCheck(this)
         if (CarStore.autoTrack && conn > 0 && System.currentTimeMillis() - conn < 12 * 3600_000L && !TripService.running) TripService.start(this)
     }
     override fun onPause() { super.onPause(); visible = false }

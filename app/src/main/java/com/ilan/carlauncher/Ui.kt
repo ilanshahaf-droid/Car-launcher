@@ -187,6 +187,7 @@ fun Dashboard(act: MainActivity, landscape: Boolean, openCar: () -> Unit = {}, o
                 "messages" -> MessagesCard(act)
                 "agenda" -> AgendaCard(act, agenda)
                 "car" -> CarSummaryCard(act, openCar)
+                "parking" -> ParkingCard(act)
             }
         }
     }
@@ -200,6 +201,7 @@ fun Dashboard(act: MainActivity, landscape: Boolean, openCar: () -> Unit = {}, o
         val rows = packRows(board, perRow)
         Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (needsSetup) SetupBanner(openSettings)
+            WeatherBanner()
             if (top.isNotEmpty()) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 top.forEach { sec ->
@@ -232,6 +234,7 @@ fun Dashboard(act: MainActivity, landscape: Boolean, openCar: () -> Unit = {}, o
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (needsSetup) SetupBanner(openSettings)
+            WeatherBanner()
             visible.forEach { block(it) }
             if (visible.isEmpty()) Text("כל החלקים מוסתרים — אפשר להחזיר אותם בהגדרות › עיצוב", color = TextDim)
         }
@@ -923,9 +926,11 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
 
         CarCard(title = "כללי") {
             ToggleRow("הקרא הודעות חדשות בקול (לא בזמן שמתנגנת מוזיקה)", readAloud) { readAloud = it; p.readAloud = it }
+            var wx by remember { mutableStateOf(Weather.enabled(act)) }
+            ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.23", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.24", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
@@ -1198,4 +1203,62 @@ fun AgendaDialog(act: MainActivity, close: () -> Unit) {
             }
         },
     )
+}
+
+// ---------- weather alert + parking ----------
+
+@Composable
+fun WeatherBanner() {
+    val a = Weather.alert ?: return
+    val heat = a.contains("שרב") && !a.contains("גשם") && !a.contains("סופת")
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+        .background(if (heat) Color(0xFF4A2508) else Color(0xFF0C2A4A)).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(if (heat) "🌡️" else "⛈️", fontSize = 26.sp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("מזג אוויר בדרך", color = Color(0xFFF1F5F9), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(a, color = Color(0xFFE2E8F0), fontSize = 14.sp)
+        }
+        RoundBtn(36.dp, Color.Transparent, { Weather.alert = null }) {
+            Icon(Icons.Filled.Close, "סגור", tint = Color(0xFFCBD5E1), modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+fun ParkingCard(act: MainActivity) {
+    val s = Parking.spot
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(CardBg).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFF2563EB)), contentAlignment = Alignment.Center) {
+                Text("P", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(8.dp))
+            Text("איפה חניתי", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (s != null) RoundBtn(32.dp, Color.Transparent, { Parking.clear(ctx) }) {
+                Icon(Icons.Filled.Close, "מחק", tint = TextDim, modifier = Modifier.size(16.dp))
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        if (s == null) {
+            Text("המיקום יישמר אוטומטית כשתתנתק מהרכב", color = TextDim, fontSize = 14.sp)
+        } else {
+            Text(s.address.ifBlank { "המיקום נשמר" }, color = TextMain, fontSize = 16.sp)
+            Text("חנית " + (if (System.currentTimeMillis() - s.time < 3600_000L) timeAgo(s.time)
+                else "ב-" + SimpleDateFormat(if (startOfDay(s.time) == startOfDay(System.currentTimeMillis())) "HH:mm" else "d/M HH:mm",
+                    Locale.getDefault()).format(Date(s.time))), color = TextDim, fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { Parking.walkTo(ctx) }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                    Text("🚶 נווט ברגל", color = Color(0xFF0B0F14), fontSize = 15.sp)
+                }
+                OutlinedButton(onClick = { Parking.showOnMap(ctx) }) { Text("🗺 במפה", fontSize = 15.sp) }
+            }
+        }
+        TextButton(onClick = {
+            currentLocation(ctx) { loc -> if (loc != null) Parking.save(ctx, loc.latitude, loc.longitude) }
+        }) { Text("📍 שמור את המיקום הנוכחי כחניה", fontSize = 13.sp, color = Accent) }
+    }
 }

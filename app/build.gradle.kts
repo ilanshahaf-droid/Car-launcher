@@ -12,8 +12,8 @@ android {
         applicationId = "com.ilan.carlauncher"
         minSdk = 26
         targetSdk = 34
-        versionCode = 27
-        versionName = "1.23"
+        versionCode = 28
+        versionName = "1.24"
     }
 
     // Fixed keystore so every CI build has the same signature (updates install over the old version)

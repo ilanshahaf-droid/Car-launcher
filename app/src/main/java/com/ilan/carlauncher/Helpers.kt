@@ -71,6 +71,7 @@ class CarBtReceiver : BroadcastReceiver() {
             }
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                 prefs.connectedAt = 0L
+                Parking.saveOnDisconnect(ctx)   // before the trip is closed: its last GPS point is the parking spot
                 TripService.stop(ctx)
                 Launch.cancelNotice(ctx)
                 GateWatchService.stop(ctx)
@@ -240,7 +241,11 @@ fun exitDrivingMode(ctx: Context) {
     TripService.stop(ctx)
     Prefs(ctx).connectedAt = 0L
     Launch.cancelNotice(ctx)
-    runCatching { ctx.getSystemService(android.app.NotificationManager::class.java).cancelAll() }
+    // clear our notifications, but keep "איפה חניתי"
+    runCatching {
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        nm.activeNotifications.filter { it.id != Parking.NOTE_ID }.forEach { nm.cancel(it.tag, it.id) }
+    }
     ctx.sendBroadcast(Intent(ACTION_CLOSE).setPackage(ctx.packageName))
 }
 

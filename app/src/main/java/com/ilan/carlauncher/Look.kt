@@ -37,11 +37,12 @@ object Look {
         "clock" to "שעון ותאריך", "nav" to "ניווט", "favorites" to "מועדפים",
         "media" to "מוזיקה", "whatsapp" to "וואטסאפ", "gmail" to "מיילים (Gmail)", "messages" to "הודעות SMS", "agenda" to "סדר יום",
         "car" to "הרכב (נסיעות ומועדים)",
+        "parking" to "איפה חניתי",
     )
 
     val defaultSections = listOf(
         Section("clock"), Section("media"), Section("whatsapp"), Section("gmail"),
-        Section("messages"), Section("agenda"), Section("nav"), Section("favorites"), Section("car"),
+        Section("messages"), Section("agenda"), Section("nav"), Section("favorites"), Section("car"), Section("parking"),
     )
 
     /** Palette name, or "auto" = light by day, dark by night */
