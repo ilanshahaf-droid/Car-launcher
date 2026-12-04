@@ -14,6 +14,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <queries>
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
@@ -48,6 +49,16 @@
         </receiver>
 
         <receiver android:name=".ExitReceiver" android:exported="false" />
+
+        <activity android:name=".AuthCallbackActivity" android:exported="true" android:launchMode="singleTask"
+            android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.ilan.carlauncher" android:host="auth" />
+            </intent-filter>
+        </activity>
 
         <service android:name=".GateWatchService" android:exported="false"
             android:foregroundServiceType="location" />

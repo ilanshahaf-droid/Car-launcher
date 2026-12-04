@@ -128,7 +128,7 @@ class TripService : Service(), LocationListener {
         if (a != null && now - a.lastUpdate >= RESUME_GAP) finish(this, a, a.lastUpdate)
         if (CarStore.active == null) {
             CarStore.active = ActiveTrip(now, 0.0, 0.0, 0.0, 0.0, 0.0, now, Prefs(this).carName)
-            CarStore.save(this)
+            CarStore.save(this, sync = false)
         }
         gotFix = CarStore.active?.lat != 0.0
         dueAlert(this)
@@ -160,7 +160,7 @@ class TripService : Service(), LocationListener {
         if (!gotFix) {
             gotFix = true
             CarStore.active = a.copy(lat = loc.latitude, lon = loc.longitude, lastLat = loc.latitude, lastLon = loc.longitude, lastUpdate = now)
-            CarStore.save(this); lastSave = now
+            CarStore.save(this, sync = false); lastSave = now
             return
         }
         val d = FloatArray(1)
@@ -174,7 +174,7 @@ class TripService : Service(), LocationListener {
     }
 
     private fun maybeSave(now: Long) {
-        if (now - lastSave > 60_000L) { CarStore.save(this); lastSave = now }
+        if (now - lastSave > 60_000L) { CarStore.save(this, sync = false); lastSave = now }
         if (now - lastNotify > 30_000L) {
             lastNotify = now
             runCatching { getSystemService(NotificationManager::class.java).notify(ID, note(CarStore.active?.km ?: 0.0)) }
@@ -189,7 +189,7 @@ class TripService : Service(), LocationListener {
     override fun onDestroy() {
         running = false
         runCatching { getSystemService(LocationManager::class.java).removeUpdates(this) }
-        CarStore.save(this)
+        CarStore.save(this, touch = false)
         super.onDestroy()
     }
 }

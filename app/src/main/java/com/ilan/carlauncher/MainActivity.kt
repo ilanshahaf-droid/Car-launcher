@@ -39,6 +39,35 @@ class MainActivity : ComponentActivity() {
     var gates by mutableStateOf<List<Gate>>(emptyList())
     /** Screen asked for from a notification ("car" = trips & car screen) */
     var pendingScreen by mutableStateOf<String?>(null)
+    var pendingTab by mutableStateOf<String?>(null)
+
+    // ---------- backup to / restore from a file ----------
+    private val exportFile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val ok = runCatching {
+            contentResolver.openOutputStream(uri, "wt")!!.use { it.write(CarStore.toJson().toString(2).toByteArray(Charsets.UTF_8)) }
+        }.isSuccess
+        Toast.makeText(this, if (ok) "הגיבוי נשמר ✓" else "שמירת הגיבוי נכשלה", Toast.LENGTH_SHORT).show()
+    }
+
+    private val importFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val msg = runCatching {
+            val text = contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+            val o = org.json.JSONObject(text)
+            if (!o.has("trips") && !o.has("items")) error("bad")
+            CarStore.applyJson(o)
+            CarStore.save(this)
+            "השחזור הושלם ✓ (${CarStore.trips.size} נסיעות)"
+        }.getOrElse { "הקובץ לא נראה כמו גיבוי של מצב נהיגה" }
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    }
+
+    fun backupToFile() = runCatching {
+        exportFile.launch("מצב-נהיגה-גיבוי-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()) + ".json")
+    }
+
+    fun restoreFromFile() = runCatching { importFile.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
 
     fun saveGates(list: List<Gate>) {
         gates = list
@@ -93,6 +122,8 @@ class MainActivity : ComponentActivity() {
         gates = GateStore.load(this)
         CarStore.load(this)
         pendingScreen = intent?.getStringExtra("screen")
+        pendingTab = intent?.getStringExtra("tab")
+        CloudSync.init(this)
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
         applyScreenOn()
         ContextCompat.registerReceiver(this, closeReceiver, IntentFilter(ACTION_CLOSE), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -107,6 +138,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        intent.getStringExtra("tab")?.let { pendingTab = it }
         intent.getStringExtra("screen")?.let { pendingScreen = it }
     }
 
@@ -116,6 +148,12 @@ class MainActivity : ComponentActivity() {
         // trips: close one that was cut off, and (re)start recording if the car is connected
         TripService.finishStale(this)
         val conn = prefs.connectedAt
+        // cloud: pull/push at most every 10 minutes when the screen opens
+        val last = CloudSync.prefs(this).getLong("lastAuto", 0L)
+        if (CloudSync.signedIn(this) && System.currentTimeMillis() - last > 10 * 60_000L) {
+            CloudSync.prefs(this).edit().putLong("lastAuto", System.currentTimeMillis()).apply()
+            CloudSync.syncAsync(this)
+        }
         if (CarStore.autoTrack && conn > 0 && System.currentTimeMillis() - conn < 12 * 3600_000L && !TripService.running) TripService.start(this)
     }
     override fun onPause() { super.onPause(); visible = false }

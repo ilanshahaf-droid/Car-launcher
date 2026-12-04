@@ -74,20 +74,22 @@ fun CarSummaryCard(act: MainActivity, open: () -> Unit) {
 
 @Composable
 fun CarScreen(act: MainActivity, back: () -> Unit) {
-    var tab by remember { mutableStateOf("trips") }
+    var tab by remember { mutableStateOf(act.pendingTab ?: "trips") }
+    LaunchedEffect(act.pendingTab) { act.pendingTab?.let { tab = it; act.pendingTab = null } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = back) { Icon(Icons.Filled.ArrowBack, null, tint = TextMain) }
             Text("הרכב שלי", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("trips" to "🧭 יומן נסיעות", "car" to "🔧 טיפולים ומועדים", "fuel" to "⛽ תדלוק").forEach { (k, l) ->
+            listOf("trips" to "🧭 יומן נסיעות", "car" to "🔧 טיפולים ומועדים", "fuel" to "⛽ תדלוק", "backup" to "☁️ גיבוי").forEach { (k, l) ->
                 FilterChip(tab == k, { tab = k }, label = { Text(l, fontSize = 16.sp) })
             }
         }
         when (tab) {
             "trips" -> TripsTab(act)
             "car" -> CarItemsTab(act)
+            "backup" -> BackupTab(act)
             else -> FuelTab(act)
         }
     }
@@ -577,5 +579,70 @@ private fun FuelDialog(act: MainActivity, close: () -> Unit) {
             }) { Text("שמור") }
         },
         dismissButton = { TextButton(onClick = close) { Text("ביטול") } },
+    )
+}
+
+// ---------- backup: Supabase (Google sign-in) + file ----------
+
+@Composable
+private fun BackupTab(act: MainActivity) {
+    val ctx = LocalContext.current
+    var url by remember { mutableStateOf(CloudSync.url(ctx)) }
+    var key by remember { mutableStateOf(CloudSync.key(ctx)) }
+    val stored = remember(act.refreshTick, CloudSync.busy, CloudSync.account) { CloudSync.signedIn(ctx) }
+    val signed = CloudSync.account.isNotBlank() || stored
+    var confirmRestore by remember { mutableStateOf(false) }
+
+    CarCard(title = "גיבוי לענן (Supabase)") {
+        if (signed) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("☁️", fontSize = 26.sp); Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("מחובר עם Google", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    if (CloudSync.account.isNotBlank()) Text(CloudSync.account, color = TextDim, fontSize = 13.sp)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("כל שינוי נשמר בענן אוטומטית, וכל פתיחה של מצב נהיגה בודקת אם יש עדכונים. בטלפון חדש: מתחברים עם אותו חשבון והכל חוזר.",
+                color = TextDim, fontSize = 12.sp)
+            if (CloudSync.status.isNotBlank()) Text(CloudSync.status, color = if (CloudSync.status.startsWith("❌")) Red else Green,
+                fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+            if (CloudSync.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { CloudSync.syncAsync(ctx) }, enabled = !CloudSync.busy) { Text("🔄 סנכרן עכשיו") }
+                TextButton(onClick = { CloudSync.signOut(ctx) }) { Text("התנתק", color = TextDim) }
+            }
+        } else {
+            Text("התחברות עם Google דרך פרויקט ה-Supabase – אותו פרויקט כמו בסדר יום (my budget). את שני הפרטים מעתיקים מ-Supabase › Project Settings › API.",
+                color = TextDim, fontSize = 13.sp)
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(url, { url = it }, label = { Text("Project URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(key, { key = it }, label = { Text("anon / publishable key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = { CloudSync.startGoogle(ctx, url, key) }, enabled = url.isNotBlank() && key.isNotBlank() && !CloudSync.busy,
+                modifier = Modifier.fillMaxWidth()) { Text("התחבר עם Google", fontSize = 16.sp) }
+            if (CloudSync.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
+            if (CloudSync.status.startsWith("❌")) Text(CloudSync.status, color = Red, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        }
+    }
+
+    CarCard(title = "גיבוי לקובץ") {
+        Text("קובץ אחד עם כל הנסיעות, המקומות, המועדים והתדלוקים. אפשר לשמור אותו בטלפון, ב-Drive או לשלוח לעצמך.",
+            color = TextDim, fontSize = 13.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { act.backupToFile() }) { Text("💾 שמור גיבוי") }
+            OutlinedButton(onClick = { confirmRestore = true }) { Text("📂 שחזר מקובץ") }
+        }
+    }
+
+    if (confirmRestore) AlertDialog(
+        onDismissRequest = { confirmRestore = false },
+        containerColor = CardBg,
+        title = { Text("שחזור מקובץ", color = TextMain) },
+        text = { Text("השחזור מחליף את כל הנתונים שבאפליקציה עכשיו בתוכן הקובץ (נסיעה שמוקלטת עכשיו נשארת). להמשיך?", color = TextMain) },
+        confirmButton = { Button(onClick = { confirmRestore = false; act.restoreFromFile() }) { Text("בחר קובץ") } },
+        dismissButton = { TextButton(onClick = { confirmRestore = false }) { Text("ביטול") } },
     )
 }

@@ -95,40 +95,60 @@ object CarStore {
     private var loaded = false
     private fun file(ctx: Context) = File(ctx.applicationContext.filesDir, "carlog.json")
 
+    /** Time of the last local change (for cloud sync) */
+    var modified = 0L
+
     fun load(ctx: Context) {
         if (loaded) return
         loaded = true
         val f = file(ctx)
         if (!f.exists()) { items = defaultItems(); return }
-        runCatching {
-            val o = JSONObject(f.readText())
-            autoTrack = o.optBoolean("autoTrack", true)
-            lastAlertDay = o.optLong("lastAlertDay", 0L)
-            o.optJSONObject("info")?.let { info = CarInfo(it.optString("name"), it.optString("plate"), it.optInt("odoBase"), it.optLong("odoBaseAt")) }
-            trips = o.optJSONArray("trips").objs().map {
-                Trip(it.getLong("id"), it.getLong("start"), it.getLong("end"), it.optDouble("km", 0.0),
-                    it.optString("from"), it.optString("to"), it.optDouble("fromLat", 0.0), it.optDouble("fromLon", 0.0),
-                    it.optDouble("toLat", 0.0), it.optDouble("toLon", 0.0), it.optBoolean("work"), it.optString("note"),
-                    it.optString("car"), it.optBoolean("manual"))
-            }.sortedByDescending { it.start }
-            places = o.optJSONArray("places").objs().map { Place(it.getString("name"), it.getDouble("lat"), it.getDouble("lon"), it.optBoolean("work")) }
-            items = o.optJSONArray("items").objs().map {
-                CarItem(it.getLong("id"), it.optString("title"), it.optString("emoji", "🔧"), it.optLong("dueDate"), it.optInt("dueKm"),
-                    it.optInt("everyMonths", 12), it.optInt("everyKm"))
-            }
-            fuel = o.optJSONArray("fuel").objs().map {
-                Fuel(it.getLong("time"), it.optDouble("liters", 0.0), it.optDouble("price", 0.0), it.optInt("odo"), it.optBoolean("full", true))
-            }.sortedByDescending { it.time }
-            o.optJSONObject("active")?.let {
-                active = ActiveTrip(it.getLong("start"), it.optDouble("km", 0.0), it.optDouble("lat", 0.0), it.optDouble("lon", 0.0),
-                    it.optDouble("lastLat", 0.0), it.optDouble("lastLon", 0.0), it.optLong("lastUpdate"), it.optString("car"))
-            }
+        runCatching { applyJson(JSONObject(f.readText()), keepActive = false) }
+    }
+
+    /** Replaces everything with the content of [o] (file restore / cloud). The live trip is kept unless [keepActive] is false. */
+    fun applyJson(o: JSONObject, keepActive: Boolean = true) {
+        autoTrack = o.optBoolean("autoTrack", true)
+        lastAlertDay = o.optLong("lastAlertDay", 0L)
+        modified = o.optLong("modified", 0L)
+        info = o.optJSONObject("info")?.let { CarInfo(it.optString("name"), it.optString("plate"), it.optInt("odoBase"), it.optLong("odoBaseAt")) } ?: CarInfo()
+        trips = o.optJSONArray("trips").objs().map {
+            Trip(it.getLong("id"), it.getLong("start"), it.getLong("end"), it.optDouble("km", 0.0),
+                it.optString("from"), it.optString("to"), it.optDouble("fromLat", 0.0), it.optDouble("fromLon", 0.0),
+                it.optDouble("toLat", 0.0), it.optDouble("toLon", 0.0), it.optBoolean("work"), it.optString("note"),
+                it.optString("car"), it.optBoolean("manual"))
+        }.sortedByDescending { it.start }
+        places = o.optJSONArray("places").objs().map { Place(it.getString("name"), it.getDouble("lat"), it.getDouble("lon"), it.optBoolean("work")) }
+        items = o.optJSONArray("items").objs().map {
+            CarItem(it.getLong("id"), it.optString("title"), it.optString("emoji", "🔧"), it.optLong("dueDate"), it.optInt("dueKm"),
+                it.optInt("everyMonths", 12), it.optInt("everyKm"))
+        }
+        fuel = o.optJSONArray("fuel").objs().map {
+            Fuel(it.getLong("time"), it.optDouble("liters", 0.0), it.optDouble("price", 0.0), it.optInt("odo"), it.optBoolean("full", true))
+        }.sortedByDescending { it.time }
+        if (!keepActive) active = o.optJSONObject("active")?.let {
+            ActiveTrip(it.getLong("start"), it.optDouble("km", 0.0), it.optDouble("lat", 0.0), it.optDouble("lon", 0.0),
+                it.optDouble("lastLat", 0.0), it.optDouble("lastLon", 0.0), it.optLong("lastUpdate"), it.optString("car"))
         }
     }
 
-    fun save(ctx: Context) {
+    /** Both sides changed since the last sync: keep everything from both (trips, fuel, places, reminders), local wins on conflicts. */
+    fun mergeJson(o: JSONObject) {
+        val mine = toJson()
+        applyJson(o)
+        val theirs = Triple(trips, fuel, Pair(places, items))
+        val theirInfo = info
+        applyJson(mine)
+        trips = (trips + theirs.first.filter { t -> trips.none { it.id == t.id } }).sortedByDescending { it.start }
+        fuel = (fuel + theirs.second.filter { f -> fuel.none { it.time == f.time } }).sortedByDescending { it.time }
+        places = places + theirs.third.first.filter { p -> places.none { it.name == p.name } }
+        items = items + theirs.third.second.filter { i -> items.none { it.id == i.id } }
+        if (theirInfo.odoBaseAt > info.odoBaseAt) info = info.copy(odoBase = theirInfo.odoBase, odoBaseAt = theirInfo.odoBaseAt)
+    }
+
+    fun toJson(): JSONObject {
         val o = JSONObject()
-        o.put("autoTrack", autoTrack).put("lastAlertDay", lastAlertDay)
+        o.put("autoTrack", autoTrack).put("lastAlertDay", lastAlertDay).put("modified", modified)
         o.put("info", JSONObject().put("name", info.name).put("plate", info.plate).put("odoBase", info.odoBase).put("odoBaseAt", info.odoBaseAt))
         o.put("trips", JSONArray().also { a -> trips.forEach { t ->
             a.put(JSONObject().put("id", t.id).put("start", t.start).put("end", t.end).put("km", t.km)
@@ -147,12 +167,23 @@ object CarStore {
             o.put("active", JSONObject().put("start", t.start).put("km", t.km).put("lat", t.lat).put("lon", t.lon)
                 .put("lastLat", t.lastLat).put("lastLon", t.lastLon).put("lastUpdate", t.lastUpdate).put("car", t.car))
         }
+        return o
+    }
+
+    /**
+     * Writes the file. [touch] marks a local change (cloud sync pushes it a few seconds later);
+     * [sync] = false for the frequent saves of the live trip, which are pushed when the trip ends.
+     */
+    fun save(ctx: Context, touch: Boolean = true, sync: Boolean = true) {
+        if (touch) modified = System.currentTimeMillis()
+        val o = toJson()
         runCatching {
             val f = file(ctx)
             val tmp = File(f.parentFile, f.name + ".tmp")
             tmp.writeText(o.toString())
             tmp.renameTo(f)
         }
+        if (touch && sync) CloudSync.schedule(ctx)
     }
 
     private fun JSONArray?.objs(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
