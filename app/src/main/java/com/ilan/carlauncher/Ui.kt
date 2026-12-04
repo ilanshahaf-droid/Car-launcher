@@ -699,7 +699,7 @@ fun WhatsAppCard(act: MainActivity) {
         }
         Spacer(Modifier.height(6.dp))
         if (list.isEmpty()) {
-            Text(if (NotifListener.isEnabled(ctx)) "אין הודעות וואטסאפ חדשות ✓" else "אשר \"גישה להתראות\" בהגדרות כדי לראות הודעות וואטסאפ",
+            Text(if (NotifListener.isEnabled(ctx)) "אין הודעות וואטסאפ חדשות" else "אשר \"גישה להתראות\" בהגדרות כדי לראות הודעות וואטסאפ",
                 color = TextDim, fontSize = 15.sp, modifier = Modifier.clickable(enabled = !NotifListener.isEnabled(ctx)) { act.openNotificationAccess() })
         }
         list.take(6).forEachIndexed { i, m ->
@@ -778,7 +778,7 @@ fun GmailCard(act: MainActivity) {
             TextButton(onClick = { act.openApp("com.google.android.gm") }) { Text("פתח", color = GmailRed, fontSize = 14.sp) }
         }
         Spacer(Modifier.height(6.dp))
-        if (list.isEmpty()) Text(if (NotifListener.isEnabled(ctx)) "אין מיילים חדשים ✓" else "אשר \"גישה להתראות\" בהגדרות כדי לראות מיילים",
+        if (list.isEmpty()) Text(if (NotifListener.isEnabled(ctx)) "אין מיילים חדשים" else "אשר \"גישה להתראות\" בהגדרות כדי לראות מיילים",
             color = TextDim, fontSize = 15.sp)
         list.take(5).forEachIndexed { i, m ->
             if (i > 0) HorizontalDivider(color = CardBg2, modifier = Modifier.padding(vertical = 6.dp))
@@ -998,7 +998,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.26.1", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.27", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

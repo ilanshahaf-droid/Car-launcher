@@ -93,19 +93,32 @@ class NotifListener : NotificationListenerService() {
 
     private var sessionManager: MediaSessionManager? = null
 
+    /** Every active session is watched, so whatever starts playing on the phone is shown at once. */
+    private var watched: List<MediaController> = emptyList()
+    private var lastPlayingPkg: String? = null
+
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
-        pickController(list ?: emptyList())
+        watchAll(list ?: emptyList())
     }
 
-    private val controllerCallback = object : MediaController.Callback() {
-        override fun onMetadataChanged(metadata: MediaMetadata?) = publishMedia()
-        override fun onPlaybackStateChanged(state: PlaybackState?) = publishMedia()
-        override fun onSessionDestroyed() {
-            controller = null
-            _media.value = null
-            sessionManager?.let { sm -> pickController(sm.getActiveSessions(ComponentName(this@NotifListener, NotifListener::class.java))) }
-        }
+    private val watchCallback = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) = repick()
+        override fun onMetadataChanged(metadata: MediaMetadata?) = repick()
+        override fun onSessionDestroyed() = refreshSessions()
     }
+
+    private fun refreshSessions() {
+        sessionManager?.let { sm -> runCatching { watchAll(sm.getActiveSessions(ComponentName(this, NotifListener::class.java))) } }
+    }
+
+    private fun watchAll(list: List<MediaController>) {
+        watched.forEach { runCatching { it.unregisterCallback(watchCallback) } }
+        watched = list
+        list.forEach { runCatching { it.registerCallback(watchCallback) } }
+        repick()
+    }
+
+    private fun repick() = pickController(watched)
 
     override fun onListenerConnected() {
         connected = true
@@ -114,7 +127,7 @@ class NotifListener : NotificationListenerService() {
             sessionManager = sm
             val cn = ComponentName(this, NotifListener::class.java)
             sm.addOnActiveSessionsChangedListener(sessionsListener, cn)
-            pickController(sm.getActiveSessions(cn))
+            watchAll(sm.getActiveSessions(cn))
         }
         runCatching { activeNotifications?.forEach { handle(it, announce = false) } }
     }
@@ -122,17 +135,26 @@ class NotifListener : NotificationListenerService() {
     override fun onListenerDisconnected() {
         connected = false
         runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsListener) }
-        controller?.unregisterCallback(controllerCallback)
+        watched.forEach { runCatching { it.unregisterCallback(watchCallback) } }
+        watched = emptyList()
         controller = null
     }
 
+    /**
+     * Shows what the phone is actually playing. If nothing plays: stay on the current/last-played app
+     * (so a paused podcast stays on screen); the settings choice is used only when nothing played yet.
+     */
     private fun pickController(list: List<MediaController>) {
-        val best = list.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
-            ?: list.firstOrNull { it.packageName == preferredPkg } ?: list.firstOrNull()
-        if (best?.sessionToken == controller?.sessionToken) { publishMedia(); return }
-        controller?.unregisterCallback(controllerCallback)
-        controller = best
-        best?.registerCallback(controllerCallback)
+        val playing = list.filter { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+        val cur = controller
+        val best = when {
+            playing.isNotEmpty() -> playing.firstOrNull { it.sessionToken == cur?.sessionToken } ?: playing.first()
+            else -> list.firstOrNull { it.sessionToken == cur?.sessionToken }
+                ?: list.firstOrNull { it.packageName == lastPlayingPkg }
+                ?: list.firstOrNull { it.packageName == preferredPkg } ?: list.firstOrNull()
+        }
+        if (best != null && best.playbackState?.state == PlaybackState.STATE_PLAYING) lastPlayingPkg = best.packageName
+        if (best?.sessionToken != cur?.sessionToken) controller = best
         publishMedia()
     }
 
