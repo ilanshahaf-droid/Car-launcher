@@ -359,11 +359,11 @@ private fun CarItemsTab(act: MainActivity) {
             Column(Modifier.weight(1f)) {
                 Text(info.name.ifBlank { "רכב" }, color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 if (info.plate.isNotBlank()) Text(info.plate, color = TextDim, fontSize = 14.sp)
-                Text(if (odo > 0) "מד אוץ: ${fmtInt(odo)} ק״מ" else "מד אוץ לא הוזן", color = if (odo > 0) TextMain else Orange, fontSize = 15.sp)
+                Text(if (odo > 0) "קילומטראז׳: ${fmtInt(odo)} ק״מ" else "קילומטראז׳ לא הוזן", color = if (odo > 0) TextMain else Orange, fontSize = 15.sp)
             }
             OutlinedButton(onClick = { editInfo = true }) { Text("עדכן") }
         }
-        if (odo > 0) Text("מתעדכן לבד לפי הנסיעות המוקלטות ולפי מד האוץ שמוזן בתדלוק.", color = TextDim, fontSize = 12.sp)
+        if (odo > 0) Text("מתעדכן לבד לפי הנסיעות המוקלטות ולפי הקילומטראז׳ שמוזן בתדלוק.", color = TextDim, fontSize = 12.sp)
     }
 
     CarCard(title = "מועדים וטיפולים") {
@@ -409,7 +409,7 @@ private fun CarInfoDialog(close: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("שם / דגם") }, singleLine = true)
                 OutlinedTextField(plate, { plate = it }, label = { Text("מספר רישוי") }, singleLine = true)
-                OutlinedTextField(odo, { odo = it.filter { c -> c.isDigit() } }, label = { Text("מד אוץ עכשיו (ק״מ)") }, singleLine = true,
+                OutlinedTextField(odo, { odo = it.filter { c -> c.isDigit() } }, label = { Text("קילומטראז׳ נוכחי (ק״מ, מלוח השעונים)") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             }
         },
@@ -503,7 +503,7 @@ private fun FuelTab(act: MainActivity) {
             Stat("₪ החודש", String.format(Locale.US, "%,.0f", month.sumOf { it.price }), TextMain, Modifier.weight(1f))
             Stat("ליטר החודש", String.format(Locale.US, "%.0f", month.sumOf { it.liters }), TextDim, Modifier.weight(1f))
         }
-        if (avg == null) Text("הצריכה תחושב אחרי שני תדלוקים מלאים עם מד אוץ.", color = TextDim, fontSize = 12.sp,
+        if (avg == null) Text("הצריכה תחושב אחרי שני תדלוקים מלאים עם קילומטראז׳.", color = TextDim, fontSize = 12.sp,
             modifier = Modifier.padding(top = 6.dp))
         Spacer(Modifier.height(6.dp))
         Button(onClick = { adding = true }) { Text("+ הוסף תדלוק", fontSize = 16.sp) }
@@ -519,7 +519,7 @@ private fun FuelTab(act: MainActivity) {
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                     Text("${fmt.format(Date(f.time))} · ${String.format(Locale.US, "%.1f", f.liters)} ליטר · ₪${String.format(Locale.US, "%,.0f", f.price)}",
                         color = TextMain, fontSize = 15.sp)
-                    Text((if (f.odo > 0) "${fmtInt(f.odo)} ק״מ" else "ללא מד אוץ") + (if (f.full) " · מיכל מלא" else " · חלקי") +
+                    Text((if (f.odo > 0) "${fmtInt(f.odo)} ק״מ" else "ללא קילומטראז׳") + (if (f.full) " · מיכל מלא" else " · חלקי") +
                         (if (f.liters > 0) " · ₪${String.format(Locale.US, "%.2f", f.price / f.liters)} לליטר" else ""),
                         color = TextDim, fontSize = 13.sp)
                 }
@@ -561,7 +561,7 @@ private fun FuelDialog(act: MainActivity, close: () -> Unit) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 OutlinedTextField(price, { price = it }, label = { Text("סכום ששולם (₪)") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                OutlinedTextField(odo, { odo = it.filter { c -> c.isDigit() } }, label = { Text("מד אוץ (ק״מ)") }, singleLine = true,
+                OutlinedTextField(odo, { odo = it.filter { c -> c.isDigit() } }, label = { Text("קילומטראז׳ (ק״מ)") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 if (odoNow > 0) Text("ממולא לפי ההערכה – כדאי לתקן לפי מה שרואים בלוח השעונים.", color = TextDim, fontSize = 12.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
