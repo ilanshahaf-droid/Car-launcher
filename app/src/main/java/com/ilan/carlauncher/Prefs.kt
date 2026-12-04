@@ -32,6 +32,11 @@ class Prefs(ctx: Context) {
         get() = sp.getString("carName", "") ?: ""
         set(v) = sp.edit().putString("carName", v).apply()
 
+    /** When the car's Bluetooth connected (0 = not connected) – used to start trip recording when the screen opens */
+    var connectedAt: Long
+        get() = sp.getLong("connectedAt", 0L)
+        set(v) = sp.edit().putLong("connectedAt", v).apply()
+
     var homeAddress: String
         get() = sp.getString("home", "") ?: ""
         set(v) = sp.edit().putString("home", v).apply()

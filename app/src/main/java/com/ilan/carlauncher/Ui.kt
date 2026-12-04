@@ -68,6 +68,7 @@ val Red = Color(0xFFF87171)
 @Composable
 fun CarApp(act: MainActivity) {
     var screen by remember { mutableStateOf("home") }
+    LaunchedEffect(act.pendingScreen) { act.pendingScreen?.let { screen = it; act.pendingScreen = null } }
     LaunchedEffect(Unit) { while (true) { Look.isDay = Look.computeDay(); delay(60_000) } }
     val scheme = if (Look.palette.light) lightColorScheme(primary = Accent, background = Bg, surface = CardBg)
         else darkColorScheme(primary = Accent, background = Bg, surface = CardBg)
@@ -79,9 +80,10 @@ fun CarApp(act: MainActivity) {
                 val content: @Composable (Modifier) -> Unit = { m ->
                     Box(m) {
                         when (screen) {
-                            "home" -> Dashboard(act, landscape) { screen = "settings" }
+                            "home" -> Dashboard(act, landscape, openCar = { screen = "car" }) { screen = "settings" }
                             "layout" -> LayoutEditor(act, landscape) { screen = "settings" }
-                            else -> SettingsScreen(act, openLayout = { screen = "layout" }) { screen = "home" }
+                            "car" -> CarScreen(act) { screen = "home" }
+                            else -> SettingsScreen(act, openLayout = { screen = "layout" }, openCar = { screen = "car" }) { screen = "home" }
                         }
                     }
                 }
@@ -94,9 +96,10 @@ fun CarApp(act: MainActivity) {
                         CompositionLocalProvider(LocalDensity provides Density(d.density * f, d.fontScale)) {
                             Box(Modifier.weight(1f).fillMaxWidth()) {
                                 when (screen) {
-                                    "home" -> Dashboard(act, false) { screen = "settings" }
+                                    "home" -> Dashboard(act, false, openCar = { screen = "car" }) { screen = "settings" }
                                     "layout" -> LayoutEditor(act, false) { screen = "settings" }
-                                    else -> SettingsScreen(act, openLayout = { screen = "layout" }) { screen = "home" }
+                                    "car" -> CarScreen(act) { screen = "home" }
+                                    else -> SettingsScreen(act, openLayout = { screen = "layout" }, openCar = { screen = "car" }) { screen = "home" }
                                 }
                             }
                         }
@@ -128,7 +131,7 @@ fun NavBar(act: MainActivity, vertical: Boolean, screen: String, compact: Boolea
     val items = listOf(
         B("בית", Icons.Filled.Home, Accent, screen == "home") { go("home") },
         B("טלפון", Icons.Filled.Call, Color(0xFF22C55E), false) { act.openDialer() },
-        B("הגדרות", Icons.Filled.Settings, TextDim, screen != "home") { go("settings") },
+        B("הגדרות", Icons.Filled.Settings, TextDim, screen == "settings" || screen == "layout") { go("settings") },
         B("מוזיקה", Icons.Filled.PlayArrow, WaGreen, false) {
             if (!act.openApp(musicPkg(act.prefs.musicButton))) act.openApp(NotifListener.media.value?.pkg ?: "")
         },
@@ -163,7 +166,7 @@ fun NavBar(act: MainActivity, vertical: Boolean, screen: String, compact: Boolea
 // ---------- dashboard ----------
 
 @Composable
-fun Dashboard(act: MainActivity, landscape: Boolean, openSettings: () -> Unit) {
+fun Dashboard(act: MainActivity, landscape: Boolean, openCar: () -> Unit = {}, openSettings: () -> Unit) {
     val ctx = LocalContext.current
     val tick = act.refreshTick
     var agenda by remember { mutableStateOf<List<AgendaItem>>(emptyList()) }
@@ -183,6 +186,7 @@ fun Dashboard(act: MainActivity, landscape: Boolean, openSettings: () -> Unit) {
                 "gmail" -> GmailCard(act)
                 "messages" -> MessagesCard(act)
                 "agenda" -> AgendaCard(act, agenda)
+                "car" -> CarSummaryCard(act, openCar)
             }
         }
     }
@@ -804,7 +808,7 @@ fun AgendaCard(act: MainActivity, items: List<AgendaItem>) {
 
 @SuppressLint("MissingPermission")
 @Composable
-fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) {
+fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Unit = {}, back: () -> Unit) {
     val ctx = LocalContext.current
     val p = act.prefs
     val tick = act.refreshTick
@@ -837,6 +841,16 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             Column(Modifier.weight(1f)) {
                 Text("עיצוב ופריסת המסך", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text("צבעים, סדר החלקים, גודל ומיקום", color = TextDim, fontSize = 13.sp)
+            }
+            Icon(Icons.Filled.KeyboardArrowLeft, null, tint = TextDim)
+        }
+
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(CardBg).clickable { openCar() }.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("🚗", fontSize = 26.sp); Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("יומן נסיעות וניהול הרכב", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("ק״מ לעבודה, טסט, ביטוח, טיפולים ותדלוק", color = TextDim, fontSize = 13.sp)
             }
             Icon(Icons.Filled.KeyboardArrowLeft, null, tint = TextDim)
         }
@@ -911,7 +925,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, back: () -> Unit) 
             ToggleRow("הקרא הודעות חדשות בקול (לא בזמן שמתנגנת מוזיקה)", readAloud) { readAloud = it; p.readAloud = it }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.20", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.21", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

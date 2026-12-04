@@ -37,6 +37,8 @@ class MainActivity : ComponentActivity() {
     /** True while driving mode shares the screen (split screen with the map) */
     var multiWindow by mutableStateOf(false)
     var gates by mutableStateOf<List<Gate>>(emptyList())
+    /** Screen asked for from a notification ("car" = trips & car screen) */
+    var pendingScreen by mutableStateOf<String?>(null)
 
     fun saveGates(list: List<Gate>) {
         gates = list
@@ -89,6 +91,8 @@ class MainActivity : ComponentActivity() {
         Look.load(this)
         NotifListener.preferredPkg = musicPkg(prefs.musicCard)
         gates = GateStore.load(this)
+        CarStore.load(this)
+        pendingScreen = intent?.getStringExtra("screen")
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
         applyScreenOn()
         ContextCompat.registerReceiver(this, closeReceiver, IntentFilter(ACTION_CLOSE), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -101,7 +105,19 @@ class MainActivity : ComponentActivity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    override fun onResume() { super.onResume(); visible = true; multiWindow = isInMultiWindowMode; refreshTick++; Launch.cancelNotice(this); GateWatchService.start(this) }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("screen")?.let { pendingScreen = it }
+    }
+
+    override fun onResume() {
+        super.onResume(); visible = true; multiWindow = isInMultiWindowMode; refreshTick++
+        Launch.cancelNotice(this); GateWatchService.start(this)
+        // trips: close one that was cut off, and (re)start recording if the car is connected
+        TripService.finishStale(this)
+        val conn = prefs.connectedAt
+        if (CarStore.autoTrack && conn > 0 && System.currentTimeMillis() - conn < 12 * 3600_000L && !TripService.running) TripService.start(this)
+    }
     override fun onPause() { super.onPause(); visible = false }
 
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {

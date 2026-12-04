@@ -61,9 +61,17 @@ class CarBtReceiver : BroadcastReceiver() {
         val addr = dev?.address ?: return
         if (addr !in cars) return
         if (intent.action == BluetoothDevice.ACTION_ACL_CONNECTED) prefs.carName = cars[addr] ?: ""
+        CarStore.load(ctx)
         when (intent.action) {
-            BluetoothDevice.ACTION_ACL_CONNECTED -> if (prefs.autoLaunch) Launch.start(ctx)
+            BluetoothDevice.ACTION_ACL_CONNECTED -> {
+                prefs.connectedAt = System.currentTimeMillis()
+                // may be refused from the background on newer Android; MainActivity starts it again when it opens
+                if (CarStore.autoTrack) TripService.start(ctx)
+                if (prefs.autoLaunch) Launch.start(ctx)
+            }
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                prefs.connectedAt = 0L
+                TripService.stop(ctx)
                 Launch.cancelNotice(ctx)
                 GateWatchService.stop(ctx)
                 if (prefs.closeOnDisconnect) ctx.sendBroadcast(Intent(ACTION_CLOSE).setPackage(ctx.packageName))
@@ -229,6 +237,8 @@ fun Context.openBluetoothSettings() {
 /** Stops everything that belongs to a drive (gate tracking, notifications) and asks the screen to close. */
 fun exitDrivingMode(ctx: Context) {
     GateWatchService.stop(ctx)
+    TripService.stop(ctx)
+    Prefs(ctx).connectedAt = 0L
     Launch.cancelNotice(ctx)
     runCatching { ctx.getSystemService(android.app.NotificationManager::class.java).cancelAll() }
     ctx.sendBroadcast(Intent(ACTION_CLOSE).setPackage(ctx.packageName))
