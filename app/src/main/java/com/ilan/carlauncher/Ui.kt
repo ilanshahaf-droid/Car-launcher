@@ -302,19 +302,22 @@ fun ClockHeader(act: MainActivity) {
                 fontWeight = w, fontFamily = family, maxLines = 1)
         }
         Spacer(Modifier.weight(1f))
-        val car = remember(act.refreshTick) { act.prefs.carName }
+        // the car that is connected right now (null = not connected), re-checked every 10 seconds
+        var car by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(act.refreshTick) { while (true) { car = carConnected(act); delay(10_000) } }
         // Exit button
         Box(Modifier.size(48.dp).clip(CircleShape).clickable { act.exitApp() }, contentAlignment = Alignment.Center) {
             PowerButtonGlyph(48.dp)
         }
         Spacer(Modifier.width(8.dp))
-        // Bluetooth button: shows the device that started this drive; opens the phone's Bluetooth settings
+        // Bluetooth button: the car connected right now, or "לא מחובר"; opens the phone's Bluetooth settings
+        val on = car != null
         Row(Modifier.widthIn(max = 170.dp).clip(RoundedCornerShape(22.dp)).background(CardBg2)
             .clickable { act.openBluetoothSettings() }.padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            BluetoothGlyph(Accent, 20.dp)
+            BluetoothGlyph(if (on) Accent else TextDim.copy(alpha = .6f), 20.dp)
             Spacer(Modifier.width(6.dp))
-            Text(car.ifBlank { "בלוטות'" }, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+            Text(car ?: "לא מחובר", color = if (on) TextMain else TextDim, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -998,7 +1001,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.28.1", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.28.2", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

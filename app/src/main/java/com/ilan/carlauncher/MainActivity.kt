@@ -161,7 +161,7 @@ class MainActivity : ComponentActivity() {
             CloudSync.syncAsync(this)
         }
         Weather.maybeCheck(this)
-        if (CarStore.autoTrack && conn > 0 && System.currentTimeMillis() - conn < 12 * 3600_000L && !TripService.running) TripService.start(this)
+        if (CarStore.autoTrack && conn > 0 && carConnected(this) != null && !TripService.running) TripService.start(this)
     }
     override fun onPause() { super.onPause(); visible = false }
 

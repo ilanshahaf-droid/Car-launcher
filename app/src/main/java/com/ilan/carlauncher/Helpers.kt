@@ -302,3 +302,33 @@ fun Context.navigateToPoint(lat: Double, lon: Double, app: String) {
     runCatching { startActivity(i.addFlags(navFlags())) }
         .onFailure { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon?q=$lat,$lon")).addFlags(navFlags())) } }
 }
+
+/**
+ * Is one of the chosen car devices really connected right now?
+ * Asks Android directly (BluetoothDevice.isConnected); if that is not available, falls back to the
+ * last connect/disconnect broadcast. A stale "connected" mark (missed disconnect) is cleared.
+ */
+@android.annotation.SuppressLint("MissingPermission")
+fun carConnected(ctx: Context): String? {
+    val prefs = Prefs(ctx)
+    val cars = prefs.cars
+    if (cars.isEmpty()) return null
+    val canAsk = Build.VERSION.SDK_INT < 31 || ctx.hasPerm(Manifest.permission.BLUETOOTH_CONNECT)
+    if (canAsk) {
+        val answer = runCatching {
+            val adapter = ctx.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
+            if (adapter == null || !adapter.isEnabled) return@runCatching emptyList<String>()
+            val m = BluetoothDevice::class.java.getMethod("isConnected")
+            adapter.bondedDevices.filter { it.address in cars && (m.invoke(it) as? Boolean == true) }.map { it.address }
+        }.getOrNull()
+        if (answer != null) {
+            if (answer.isEmpty()) {
+                if (prefs.connectedAt != 0L) prefs.connectedAt = 0L
+                return null
+            }
+            return cars[answer.first()]?.ifBlank { null } ?: "רכב"
+        }
+    }
+    val conn = prefs.connectedAt
+    return if (conn > 0 && System.currentTimeMillis() - conn < 12 * 3600_000L) prefs.carName.ifBlank { "רכב" } else null
+}
