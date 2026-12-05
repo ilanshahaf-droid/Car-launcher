@@ -181,6 +181,7 @@ fun Dashboard(act: MainActivity, landscape: Boolean, openCar: () -> Unit = {}, o
                 "clock" -> ClockHeader(act)
                 "nav" -> NavCard(act, openSettings)
                 "favorites" -> FavoritesCard(act)
+                "toReturn" -> ReturnCallsCard(act)
                 "media" -> MediaCard(act)
                 "whatsapp" -> WhatsAppCard(act)
                 "gmail" -> GmailCard(act)
@@ -590,6 +591,38 @@ fun FavoritesCard(act: MainActivity) {
     }
 }
 
+// ---------- calls to return (from "אנשי הקשר שלי") ----------
+
+@Composable
+fun ReturnCallsCard(act: MainActivity) {
+    var list by remember { mutableStateOf<List<ContactsLink.Pend>?>(emptyList()) }
+    LaunchedEffect(act.refreshTick) {
+        while (true) { list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ContactsLink.pending(act) }; delay(60_000) }
+    }
+    CarCard(title = "שיחות להחזיר") {
+        val l = list
+        when {
+            l == null -> Text("צריך את \"אנשי הקשר שלי\" בגרסה העדכנית", color = TextDim, fontSize = 14.sp)
+            l.isEmpty() -> Text("אין שיחות שמחכות 🎉", color = TextDim, fontSize = 15.sp)
+            else -> l.take(4).forEach { p ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { act.call(p.number) }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    val ph = remember(p.number, act.refreshTick) { contactPhoto(act, p.number) }
+                    Avatar(p.name.ifBlank { "#" }, 46.dp, ph)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name.ifBlank { p.number }, color = TextMain, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text((if (p.count > 1) "${p.count} שיחות · " else "") + timeAgo(p.at), color = Red, fontSize = 13.sp)
+                    }
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFF1FA463)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Call, "חייג", tint = Color.White)
+                    }
+                }
+            }
+        }
+    }
+}
+
 // ---------- messages ----------
 
 fun timeAgo(t: Long): String {
@@ -976,6 +1009,9 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
         }
 
         CarCard(title = "מועדפים") {
+            var fromC by remember { mutableStateOf(p.favFromContacts) }
+            ToggleRow("מועדפים מ\"אנשי הקשר שלי\" (אנשי קשר עם כוכב, באותו סדר)", fromC) { fromC = it; p.favFromContacts = it; act.reloadFavorites() }
+            if (act.favFromContacts) Text("הוספה והסרה: בכוכב באנשי הקשר שלי", color = TextDim, fontSize = 13.sp)
             if (act.favorites.isEmpty()) Text("עוד לא נוספו אנשי קשר", color = TextDim)
             else Text("לשינוי הסדר: לחיצה ארוכה על איש קשר במסך הראשי וגרירה", color = TextDim, fontSize = 13.sp)
             act.favorites.forEach { f ->
@@ -1001,7 +1037,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.28.2", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.29", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

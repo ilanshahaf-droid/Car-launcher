@@ -34,6 +34,20 @@ class MainActivity : ComponentActivity() {
     /** Bumped on resume / after permission changes so the UI re-reads statuses. */
     var refreshTick by mutableIntStateOf(0)
     var favorites by mutableStateOf<List<Favorite>>(emptyList())
+    var favFromContacts by mutableStateOf(false)
+    private var favLookups = mapOf<String, String>()
+
+    /** favourites from "אנשי הקשר שלי" when it is installed (and chosen in settings), otherwise our own list */
+    fun reloadFavorites() {
+        if (!prefs.favFromContacts) { favFromContacts = false; favorites = prefs.favorites; return }
+        Thread {
+            val l = ContactsLink.favorites(this)
+            runOnUiThread {
+                if (l != null && l.isNotEmpty()) { favorites = l.map { it.first }; favLookups = l.associate { it.first.number to it.second }; favFromContacts = true }
+                else { favFromContacts = false; favorites = prefs.favorites }
+            }
+        }.start()
+    }
     /** True while driving mode shares the screen (split screen with the map) */
     var multiWindow by mutableStateOf(false)
     var gates by mutableStateOf<List<Gate>>(emptyList())
@@ -119,6 +133,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         favorites = prefs.favorites
+        reloadFavorites()
         Look.load(this)
         Parking.load(this)
         FavApps.load(this); FavApps.loadSplit(this)
@@ -149,6 +164,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onResume() {
+        reloadFavorites()
         super.onResume(); visible = true; multiWindow = isInMultiWindowMode; refreshTick++
         Launch.cancelNotice(this); GateWatchService.start(this)
         // trips: close one that was cut off, and (re)start recording if the car is connected
@@ -199,7 +215,11 @@ class MainActivity : ComponentActivity() {
 
     fun requestContactsPerm() { runCatching { contactsPerm.launch(Manifest.permission.READ_CONTACTS) } }
 
-    fun addFavorite() = runCatching {
+    fun addFavorite() = if (favFromContacts) {
+        ContactsLink.openFavorites(this)
+        android.widget.Toast.makeText(this, "באנשי הקשר שלי: כוכב באיש קשר מוסיף אותו למועדפים", android.widget.Toast.LENGTH_LONG).show()
+        Result.success(Unit)
+    } else runCatching {
         pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
     }
 
@@ -210,7 +230,9 @@ class MainActivity : ComponentActivity() {
         favorites = l
     }
 
-    fun saveFavorites() { prefs.favorites = favorites }
+    fun saveFavorites() {
+        if (favFromContacts) ContactsLink.saveOrder(this, favorites.mapNotNull { favLookups[it.number] }) else prefs.favorites = favorites
+    }
 
     /** Turn driving mode off completely: stop gate tracking, clear our notifications, close. */
     fun exitApp() {
@@ -219,6 +241,7 @@ class MainActivity : ComponentActivity() {
     }
 
     fun removeFavorite(f: Favorite) {
+        if (favFromContacts) { addFavorite(); return }
         favorites = favorites.filterNot { it == f }
         prefs.favorites = favorites
     }

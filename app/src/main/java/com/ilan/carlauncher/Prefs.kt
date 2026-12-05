@@ -81,6 +81,11 @@ class Prefs(ctx: Context) {
         get() = sp.getString("musicButton", "spotify") ?: "spotify"
         set(v) = sp.edit().putString("musicButton", v).apply()
 
+    /** favourites come from "אנשי הקשר שלי" (starred contacts, same order) */
+    var favFromContacts: Boolean
+        get() = sp.getBoolean("favFromContacts", true)
+        set(v) = sp.edit().putBoolean("favFromContacts", v).apply()
+
     var favorites: List<Favorite>
         get() {
             val arr = runCatching { JSONArray(sp.getString("favorites", "[]")) }.getOrElse { JSONArray() }
