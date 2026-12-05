@@ -153,23 +153,76 @@ class TripService : Service(), LocationListener {
             .build()
     }
 
+    // ---- protection against wrong GPS (spoofing / jamming, common in the north) ----
+    private var lastNet: Location? = null      // last cell/Wi-Fi fix: rough but never spoofed
+    private var spoofedAt = 0L                 // last time GPS disagreed with the network location
+    private var rejects = 0                    // consecutive "impossible jump" fixes
+
+    private fun dist(aLat: Double, aLon: Double, bLat: Double, bLon: Double): Float {
+        val d = FloatArray(1); Location.distanceBetween(aLat, aLon, bLat, bLon, d); return d[0]
+    }
+
     override fun onLocationChanged(loc: Location) {
         val a = CarStore.active ?: return
-        if (loc.accuracy > 50) return
         val now = System.currentTimeMillis()
+
+        if (loc.provider == LocationManager.NETWORK_PROVIDER) {
+            lastNet = loc
+            // while GPS is untrustworthy, measure with network fixes (coarser, big steps only)
+            if (now - spoofedAt < 60_000L) netStep(a, loc, now)
+            return
+        }
+        if (loc.accuracy > 50) return
+
+        // GPS far away from where the cell network says we are → fake position, ignore it
+        val net = lastNet
+        if (net != null && now - net.time < 10 * 60_000L &&
+            dist(loc.latitude, loc.longitude, net.latitude, net.longitude) > 20_000f + net.accuracy) {
+            spoofedAt = now
+            // if the trip was anchored on a fake point, move the anchor to the real (network) position
+            if (gotFix && dist(a.lastLat, a.lastLon, net.latitude, net.longitude) > 20_000f + net.accuracy) {
+                CarStore.active = if (a.km < 0.5) a.copy(lat = net.latitude, lon = net.longitude, lastLat = net.latitude, lastLon = net.longitude, lastUpdate = now)
+                    else a.copy(lastLat = net.latitude, lastLon = net.longitude, lastUpdate = now)
+            }
+            return
+        }
+
         if (!gotFix) {
             gotFix = true
             CarStore.active = a.copy(lat = loc.latitude, lon = loc.longitude, lastLat = loc.latitude, lastLon = loc.longitude, lastUpdate = now)
             CarStore.save(this, sync = false); lastSave = now
             return
         }
-        val d = FloatArray(1)
-        Location.distanceBetween(a.lastLat, a.lastLon, loc.latitude, loc.longitude, d)
+        val d = dist(a.lastLat, a.lastLon, loc.latitude, loc.longitude)
         // jitter filter: only move on after a real step; drop impossible jumps (> 250 km/h)
         val dt = (now - a.lastUpdate).coerceAtLeast(1000L) / 1000.0
-        if (d[0] < maxOf(20f, loc.accuracy)) { CarStore.active = a.copy(lastUpdate = now); maybeSave(now); return }
-        if (d[0] / dt > 70) return
-        CarStore.active = a.copy(km = a.km + d[0] / 1000.0, lastLat = loc.latitude, lastLon = loc.longitude, lastUpdate = now)
+        if (d < maxOf(20f, loc.accuracy)) { rejects = 0; CarStore.active = a.copy(lastUpdate = now); maybeSave(now); return }
+        if (d / dt > 70) {
+            // many impossible jumps in a row = the previous anchor was the wrong one → re-anchor (no distance added)
+            if (++rejects >= 5) {
+                rejects = 0
+                CarStore.active = if (a.km < 0.5) a.copy(lat = loc.latitude, lon = loc.longitude, lastLat = loc.latitude, lastLon = loc.longitude, lastUpdate = now)
+                    else a.copy(lastLat = loc.latitude, lastLon = loc.longitude, lastUpdate = now)
+            }
+            return
+        }
+        rejects = 0
+        CarStore.active = a.copy(km = a.km + d / 1000.0, lastLat = loc.latitude, lastLon = loc.longitude, lastUpdate = now)
+        maybeSave(now)
+    }
+
+    /** Distance from network fixes while GPS is fake: only clear moves larger than the fix's own error. */
+    private fun netStep(a: ActiveTrip, loc: Location, now: Long) {
+        if (loc.accuracy > 400) return
+        if (!gotFix || a.lastLat == 0.0) {
+            gotFix = true
+            CarStore.active = a.copy(lat = loc.latitude, lon = loc.longitude, lastLat = loc.latitude, lastLon = loc.longitude, lastUpdate = now)
+            return
+        }
+        val d = dist(a.lastLat, a.lastLon, loc.latitude, loc.longitude)
+        val dt = (now - a.lastUpdate).coerceAtLeast(1000L) / 1000.0
+        if (d < maxOf(300f, loc.accuracy) || d / dt > 70) return
+        CarStore.active = a.copy(km = a.km + d / 1000.0, lastLat = loc.latitude, lastLon = loc.longitude, lastUpdate = now)
         maybeSave(now)
     }
 

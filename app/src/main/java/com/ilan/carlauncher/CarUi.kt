@@ -111,6 +111,7 @@ private fun TripsTab(act: MainActivity) {
     val locOk = remember(act.refreshTick) { ctx.hasPerm(android.Manifest.permission.ACCESS_FINE_LOCATION) }
     var month by remember { mutableIntStateOf(monthKey(System.currentTimeMillis())) }
     var editing by remember { mutableStateOf<Trip?>(null) }
+    var openDays by remember(month) { mutableStateOf(setOf<Long>()) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(5_000) } }
     val a = CarStore.active
@@ -172,30 +173,40 @@ private fun TripsTab(act: MainActivity) {
         if (list.isEmpty()) Text("אין נסיעות בחודש הזה", color = TextDim, fontSize = 15.sp)
         val dayFmt = SimpleDateFormat("EEEE d.M", Locale("he", "IL"))
         val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-        var lastDay = -1L
-        list.forEach { t ->
-            val day = startOfDay(t.start)
-            if (day != lastDay) {
-                lastDay = day
-                Text(dayFmt.format(Date(t.start)), color = TextDim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
-            }
-            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(14.dp)).background(CardBg2)
-                .clickable { editing = t }.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        // one line per day with its total; tap a day to see its trips
+        list.groupBy { startOfDay(it.start) }.forEach { (day, trips) ->
+            val open = day in openDays
+            val dayKm = trips.sumOf { it.km }
+            val dayWork = trips.filter { it.work }.sumOf { it.km }
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(16.dp))
+                .background(if (open) Accent.copy(alpha = .14f) else CardBg2)
+                .clickable { openDays = if (open) openDays - day else openDays + day }
+                .padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("${t.from.ifBlank { "?" }} ← ${t.to.ifBlank { "?" }}", color = TextMain, fontSize = 16.sp,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(timeFmt.format(Date(t.start)) + (if (t.end > t.start) "–" + timeFmt.format(Date(t.end)) else "") +
-                        (if (t.note.isNotBlank()) " · ${t.note}" else "") + (if (t.manual) " · ידני" else ""),
-                        color = TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(dayFmt.format(Date(day)), color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${trips.size} נסיעות" + (if (dayWork > 0) " · עבודה ${fmtKm(dayWork)}" else ""), color = TextDim, fontSize = 13.sp)
                 }
-                Spacer(Modifier.width(8.dp))
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("${fmtKm(t.km)} ק״מ", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (t.work) "עבודה" else "פרטי", color = if (t.work) Blue else TextDim, fontSize = 13.sp,
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp))
-                            .clickable { CarStore.upsertTrip(ctx, t.copy(work = !t.work)) }
-                            .background(if (t.work) Blue.copy(alpha = .18f) else CardBg).padding(horizontal = 10.dp, vertical = 3.dp))
+                Text("${fmtKm(dayKm)} ק״מ", color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, tint = TextDim)
+            }
+            if (open) trips.forEach { t ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(14.dp)).background(CardBg2)
+                    .clickable { editing = t }.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${t.from.ifBlank { "?" }} ← ${t.to.ifBlank { "?" }}", color = TextMain, fontSize = 16.sp,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(timeFmt.format(Date(t.start)) + (if (t.end > t.start) "–" + timeFmt.format(Date(t.end)) else "") +
+                            (if (t.note.isNotBlank()) " · ${t.note}" else "") + (if (t.manual) " · ידני" else ""),
+                            color = TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("${fmtKm(t.km)} ק״מ", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (t.work) "עבודה" else "פרטי", color = if (t.work) Blue else TextDim, fontSize = 13.sp,
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                                .clickable { CarStore.upsertTrip(ctx, t.copy(work = !t.work)) }
+                                .background(if (t.work) Blue.copy(alpha = .18f) else CardBg).padding(horizontal = 10.dp, vertical = 3.dp))
+                    }
                 }
             }
         }
@@ -352,6 +363,7 @@ private fun CarItemsTab(act: MainActivity) {
     val ctx = LocalContext.current
     var editInfo by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<CarItem?>(null) }
+    LaunchedEffect(act.pendingOdo) { if (act.pendingOdo) { editInfo = true; act.pendingOdo = false } }
     val odo = CarStore.odometer()
     val info = CarStore.info
 

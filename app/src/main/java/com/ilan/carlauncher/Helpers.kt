@@ -73,6 +73,7 @@ class CarBtReceiver : BroadcastReceiver() {
                 prefs.connectedAt = 0L
                 Parking.saveOnDisconnect(ctx)   // before the trip is closed: its last GPS point is the parking spot
                 TripService.stop(ctx)
+                OdoReminder.maybe(ctx)          // weekly "update the odometer" while you are still at the car
                 Launch.cancelNotice(ctx)
                 GateWatchService.stop(ctx)
                 if (prefs.closeOnDisconnect) ctx.sendBroadcast(Intent(ACTION_CLOSE).setPackage(ctx.packageName))

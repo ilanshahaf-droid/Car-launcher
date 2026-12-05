@@ -193,3 +193,33 @@ object Weather {
         return if (parts.isEmpty()) null else parts.joinToString(" · ")
     }
 }
+
+// ======================= תזכורת קילומטראז' שבועית =======================
+
+/** Once a week (at the end of a drive, when you are at the car): "type the odometer from the dashboard". */
+object OdoReminder {
+    private const val ID = 43
+    private const val WEEK = 7 * 24 * 3600_000L
+
+    fun maybe(ctx: Context) {
+        val app = ctx.applicationContext
+        val sp = app.getSharedPreferences("odo_reminder", Context.MODE_PRIVATE)
+        CarStore.load(app)
+        val now = System.currentTimeMillis()
+        if (now - CarStore.info.odoBaseAt < WEEK) return            // updated during the last week
+        if (now - sp.getLong("last", 0L) < WEEK) return              // already reminded this week
+        if (Build.VERSION.SDK_INT >= 33 && !app.hasPerm(Manifest.permission.POST_NOTIFICATIONS)) return
+        sp.edit().putLong("last", now).apply()
+        val nm = app.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("odo", "תזכורת קילומטראז׳", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(app, 43, Launch.mainIntent(app).putExtra("screen", "car").putExtra("tab", "car").putExtra("odo", true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(app, "odo")
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("⏱ עדכון קילומטראז׳ שבועי")
+            .setContentText("הקלד את הקילומטראז׳ מלוח השעונים, כדי שהיומן יישאר מדויק")
+            .setContentIntent(open).addAction(0, "עדכן עכשיו", open).setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(ID, n) }
+    }
+}

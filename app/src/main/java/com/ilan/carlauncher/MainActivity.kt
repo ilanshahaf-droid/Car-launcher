@@ -40,6 +40,8 @@ class MainActivity : ComponentActivity() {
     /** Screen asked for from a notification ("car" = trips & car screen) */
     var pendingScreen by mutableStateOf<String?>(null)
     var pendingTab by mutableStateOf<String?>(null)
+    /** Opened from the weekly reminder: show the odometer dialog */
+    var pendingOdo by mutableStateOf(false)
 
     // ---------- backup to / restore from a file ----------
     private val exportFile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -125,6 +127,7 @@ class MainActivity : ComponentActivity() {
         CarStore.load(this)
         pendingScreen = intent?.getStringExtra("screen")
         pendingTab = intent?.getStringExtra("tab")
+        pendingOdo = intent?.getBooleanExtra("odo", false) == true
         CloudSync.init(this)
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
         applyScreenOn()
@@ -141,6 +144,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra("tab")?.let { pendingTab = it }
+        if (intent.getBooleanExtra("odo", false)) pendingOdo = true
         intent.getStringExtra("screen")?.let { pendingScreen = it }
     }
 
