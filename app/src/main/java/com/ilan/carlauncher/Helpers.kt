@@ -70,10 +70,11 @@ class CarBtReceiver : BroadcastReceiver() {
                 if (prefs.autoLaunch) Launch.start(ctx)
             }
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                val drivingSince = prefs.connectedAt
                 prefs.connectedAt = 0L
                 Parking.saveOnDisconnect(ctx)   // before the trip is closed: its last GPS point is the parking spot
                 TripService.stop(ctx)
-                OdoReminder.maybe(ctx)          // weekly "update the odometer" while you are still at the car
+                OdoReminder.maybe(ctx, drivingSince)   // weekly "update the odometer" right after parking, still in the car
                 Launch.cancelNotice(ctx)
                 GateWatchService.stop(ctx)
                 if (prefs.closeOnDisconnect) ctx.sendBroadcast(Intent(ACTION_CLOSE).setPackage(ctx.packageName))

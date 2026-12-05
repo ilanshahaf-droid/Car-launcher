@@ -196,28 +196,37 @@ object Weather {
 
 // ======================= תזכורת קילומטראז' שבועית =======================
 
-/** Once a week (at the end of a drive, when you are at the car): "type the odometer from the dashboard". */
+/**
+ * Weekly "type the odometer from the dashboard" — shown only right after a real drive ends
+ * (the car's Bluetooth disconnects when the engine is switched off, so you are still in the seat).
+ * Until you actually update it, it comes back at the end of the next drive (at most once a day).
+ */
 object OdoReminder {
     private const val ID = 43
     private const val WEEK = 7 * 24 * 3600_000L
+    private const val DAY = 20 * 3600_000L
 
-    fun maybe(ctx: Context) {
+    fun maybe(ctx: Context, drivingSince: Long) {
         val app = ctx.applicationContext
+        val now = System.currentTimeMillis()
+        // a real drive just ended (connected to the car for at least 3 minutes), not a Bluetooth blip
+        if (drivingSince <= 0 || now - drivingSince < 3 * 60_000L) return
         val sp = app.getSharedPreferences("odo_reminder", Context.MODE_PRIVATE)
         CarStore.load(app)
-        val now = System.currentTimeMillis()
         if (now - CarStore.info.odoBaseAt < WEEK) return            // updated during the last week
-        if (now - sp.getLong("last", 0L) < WEEK) return              // already reminded this week
+        if (now - sp.getLong("last", 0L) < DAY) return               // already reminded today
         if (Build.VERSION.SDK_INT >= 33 && !app.hasPerm(Manifest.permission.POST_NOTIFICATIONS)) return
         sp.edit().putLong("last", now).apply()
         val nm = app.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("odo", "תזכורת קילומטראז׳", NotificationManager.IMPORTANCE_DEFAULT))
+        // high importance: pops up on the screen with a sound, so it is seen before leaving the car
+        nm.createNotificationChannel(NotificationChannel("odo_now", "תזכורת קילומטראז׳", NotificationManager.IMPORTANCE_HIGH))
         val open = PendingIntent.getActivity(app, 43, Launch.mainIntent(app).putExtra("screen", "car").putExtra("tab", "car").putExtra("odo", true),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = NotificationCompat.Builder(app, "odo")
+        val n = NotificationCompat.Builder(app, "odo_now")
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("⏱ עדכון קילומטראז׳ שבועי")
+            .setContentTitle("⏱ לפני שיוצאים מהרכב: עדכון קילומטראז׳")
             .setContentText("הקלד את הקילומטראז׳ מלוח השעונים, כדי שהיומן יישאר מדויק")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(open).addAction(0, "עדכן עכשיו", open).setAutoCancel(true)
             .build()
         runCatching { nm.notify(ID, n) }
