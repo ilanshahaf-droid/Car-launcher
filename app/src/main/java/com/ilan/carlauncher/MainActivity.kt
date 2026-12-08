@@ -56,6 +56,32 @@ class MainActivity : ComponentActivity() {
     var pendingTab by mutableStateOf<String?>(null)
     /** Opened from the weekly reminder: show the odometer dialog */
     var pendingOdo by mutableStateOf(false)
+    var radioMode by mutableStateOf("separate")
+    var musicSource by mutableStateOf("spotify")
+
+    private var iconFor = -1
+    private val pickImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val i = iconFor; iconFor = -1
+        if (uri == null || i !in Radio.stations.indices) return@registerForActivityResult
+        runCatching {
+            val src = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: return@runCatching
+            val side = minOf(src.width, src.height)
+            val sq = android.graphics.Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
+            val out = android.graphics.Bitmap.createScaledBitmap(sq, 192, 192, true)
+            val f = java.io.File(filesDir, "radio_${System.currentTimeMillis()}.png")
+            f.outputStream().use { out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            val old = Radio.stations[i].icon
+            if (old.isNotBlank() && !old.startsWith("http")) runCatching { java.io.File(old).delete() }
+            clearStationIcon(old)
+            Radio.save(this, Radio.stations.mapIndexed { j, s -> if (j == i) s.copy(icon = f.absolutePath) else s })
+        }
+    }
+
+    /** Choose a picture from the phone for a radio station (e.g. a logo you saved). */
+    fun pickStationIcon(index: Int) {
+        iconFor = index
+        runCatching { pickImage.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    }
 
     // ---------- backup to / restore from a file ----------
     private val exportFile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -137,6 +163,7 @@ class MainActivity : ComponentActivity() {
         Look.load(this)
         Parking.load(this)
         Radio.load(this)
+        radioMode = prefs.radioMode; musicSource = prefs.musicSource
         FavApps.load(this); FavApps.loadSplit(this)
         NotifListener.preferredPkg = musicPkg(prefs.musicCard)
         gates = GateStore.load(this)

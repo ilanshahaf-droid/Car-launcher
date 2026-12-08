@@ -193,7 +193,7 @@ fun Dashboard(act: MainActivity, landscape: Boolean, openCar: () -> Unit = {}, o
             }
         }
     }
-    val visible = Look.sections.filter { it.visible }
+    val visible = Look.sections.filter { it.visible && !(it.id == "radio" && act.radioMode == "combined") }
 
     if (landscape) {
         // Clock + music share a top strip; everything else becomes equal tiles that fill the rest of the screen
@@ -371,8 +371,33 @@ fun RoundBtn(size: Dp, bg: Color, onClick: () -> Unit, content: @Composable () -
     Box(Modifier.size(size).clip(CircleShape).background(bg).clickable { onClick() }, contentAlignment = Alignment.Center) { content() }
 }
 
+/** Music block. In "combined" radio mode it switches between Spotify, Pocket Casts and the radio stations. */
 @Composable
 fun MediaCard(act: MainActivity) {
+    if (act.radioMode != "combined") { MediaRow(act); return }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(CardBg).padding(bottom = 10.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (MUSIC_APPS.map { (k, v) -> k to v.first } + ("radio" to "📻 רדיו")).forEach { (k, label) ->
+                FilterChip(act.musicSource == k, {
+                    act.musicSource = k; act.prefs.musicSource = k
+                    if (k != "radio") { act.prefs.musicCard = k; NotifListener.preferredPkg = musicPkg(k) }
+                }, label = { Text(label, fontSize = 14.sp) })
+            }
+        }
+        MediaRow(act)
+        if (act.musicSource == "radio") {
+            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { RadioStatus() }
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.padding(horizontal = 12.dp)) { StationsRow(act) }
+        }
+    }
+}
+
+@Composable
+fun MediaRow(act: MainActivity) {
     val media by NotifListener.media.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val enabled = remember(act.refreshTick) { NotifListener.isEnabled(ctx) }
@@ -1038,7 +1063,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.30", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.31", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
@@ -1225,6 +1250,15 @@ fun MusicSettingsCard(act: MainActivity) {
             }
         }
         Text("כשמשהו כבר מתנגן, הנגן מציג אותו בכל מקרה.", color = TextDim, fontSize = 12.sp)
+        Text("תחנות הרדיו", color = TextMain, fontSize = 15.sp, modifier = Modifier.padding(top = 10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(act.radioMode == "separate", { act.radioMode = "separate"; act.prefs.radioMode = "separate" },
+                label = { Text("חלון נפרד") })
+            FilterChip(act.radioMode == "combined", { act.radioMode = "combined"; act.prefs.radioMode = "combined" },
+                label = { Text("בתוך חלון המוזיקה") })
+        }
+        Text(if (act.radioMode == "combined") "בחלון המוזיקה בוחרים בכל פעם: Spotify, Pocket Casts או רדיו."
+            else "הרדיו מופיע כחלון משלו, בנוסף לחלון המוזיקה.", color = TextDim, fontSize = 12.sp)
     }
 }
 

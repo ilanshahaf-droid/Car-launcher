@@ -86,6 +86,16 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("favFromContacts", true)
         set(v) = sp.edit().putBoolean("favFromContacts", v).apply()
 
+    /** "separate" = radio has its own block; "combined" = the music block switches Spotify / Pocket Casts / radio */
+    var radioMode: String
+        get() = sp.getString("radioMode", "separate") ?: "separate"
+        set(v) = sp.edit().putString("radioMode", v).apply()
+
+    /** in combined mode: what the music block shows now */
+    var musicSource: String
+        get() = sp.getString("musicSource", "spotify") ?: "spotify"
+        set(v) = sp.edit().putString("musicSource", v).apply()
+
     var favorites: List<Favorite>
         get() {
             val arr = runCatching { JSONArray(sp.getString("favorites", "[]")) }.getOrElse { JSONArray() }

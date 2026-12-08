@@ -7,6 +7,8 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
@@ -24,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -59,8 +62,12 @@ import kotlin.math.roundToInt
 
 // ======================= internet radio =======================
 
-/** A station; urls[0] is used first, the others are fallbacks if it fails. */
-data class RadioStation(val name: String, val urls: List<String>)
+/**
+ * A station; urls[0] is used first, the others are fallbacks if it fails.
+ * icon: a picture (a file chosen by the user, or a web address from the station directory);
+ * without one, a round badge with [label] on [color] is drawn.
+ */
+data class RadioStation(val name: String, val urls: List<String>, val icon: String = "", val color: Int = 0, val label: String = "")
 
 object Radio {
     /** Default stations (stream addresses checked in the Radio Browser directory, Dec 2026). */
@@ -68,17 +75,18 @@ object Radio {
         RadioStation("גלי צה״ל", listOf(
             "https://glzwizzlv.bynetcdn.com/glz_mp3?awCollectionId=misc&awEpisodeId=glz",
             "https://glzicylv01.bynetcdn.com/glz_mp3",
-            "http://glzwizzlv.bynetcdn.com/glz_mp3")),
+            "http://glzwizzlv.bynetcdn.com/glz_mp3"), color = 0xFF1E3A8A.toInt(), label = "גלצ"),
         RadioStation("כאן רשת ב׳", listOf(
             "https://playerservices.streamtheworld.com/api/livestream-redirect/KAN_BET.mp3",
             "https://28563.live.streamtheworld.com/KAN_BET.mp3",
-            "https://r.il.cdn-redge.media/livehls/oil/kancdn-live/live/radio/kan_reshet_bet/live.livx/playlist.m3u8?renditions")),
-        RadioStation("רדיו צפון 104.5", listOf("https://radio.streamgates.net/stream/1045fm")),
-        RadioStation("רדיו חיפה 107.5", listOf("https://1075.livecdn.biz/radiohaifa")),
+            "https://r.il.cdn-redge.media/livehls/oil/kancdn-live/live/radio/kan_reshet_bet/live.livx/playlist.m3u8?renditions"),
+            color = 0xFF0284C7.toInt(), label = "ב׳"),
+        RadioStation("רדיו צפון 104.5", listOf("https://radio.streamgates.net/stream/1045fm"), color = 0xFF15803D.toInt(), label = "104.5"),
+        RadioStation("רדיו חיפה 107.5", listOf("https://1075.livecdn.biz/radiohaifa"), color = 0xFFDC2626.toInt(), label = "107.5"),
         RadioStation("גלגלצ", listOf(
             "https://glzwizzlv.bynetcdn.com/glglz_mp3?awCollectionId=misc&awEpisodeId=glglz",
             "https://glzicylv01.bynetcdn.com/glglz_mp3",
-            "https://api.bynetcdn.com/Redirector/glz/glglz/ICE-LIVE")),
+            "https://api.bynetcdn.com/Redirector/glz/glglz/ICE-LIVE"), color = 0xFF4C1D95.toInt(), label = "גלגלצ"),
     )
 
     var stations by mutableStateOf(defaults)
@@ -101,7 +109,10 @@ object Radio {
             (0 until a.length()).map { i ->
                 val o = a.getJSONObject(i)
                 val u = o.getJSONArray("urls")
-                RadioStation(o.getString("name"), (0 until u.length()).map { u.getString(it) })
+                val name = o.getString("name")
+                val def = defaults.firstOrNull { it.name == name }
+                RadioStation(name, (0 until u.length()).map { u.getString(it) }, o.optString("icon"),
+                    o.optInt("color", def?.color ?: 0), o.optString("label").ifBlank { def?.label ?: "" })
             }
         }.getOrDefault(defaults)
     }
@@ -109,7 +120,8 @@ object Radio {
     fun save(ctx: Context, l: List<RadioStation>) {
         stations = l
         val a = JSONArray()
-        l.forEach { s -> a.put(JSONObject().put("name", s.name).put("urls", JSONArray(s.urls))) }
+        l.forEach { s -> a.put(JSONObject().put("name", s.name).put("urls", JSONArray(s.urls))
+            .put("icon", s.icon).put("color", s.color).put("label", s.label)) }
         sp(ctx).edit().putString("stations", a.toString()).apply()
     }
 
@@ -146,7 +158,7 @@ object Radio {
     }
 
     // ---- station search (Radio Browser, a free open directory of internet radio) ----
-    data class Found(val name: String, val url: String, val info: String)
+    data class Found(val name: String, val url: String, val info: String, val favicon: String = "")
 
     fun search(q: String, done: (List<Found>?) -> Unit) {
         val main = Handler(Looper.getMainLooper())
@@ -164,7 +176,8 @@ object Radio {
                         val br = o.optInt("bitrate")
                         Found(o.optString("name").trim(), o.optString("url_resolved").ifBlank { o.optString("url") },
                             listOf(o.optString("countrycode"), o.optString("codec"), if (br > 0) "$br kbps" else "")
-                                .filter { it.isNotBlank() }.joinToString(" · "))
+                                .filter { it.isNotBlank() }.joinToString(" · "),
+                            o.optString("favicon").takeIf { it.startsWith("http") && !it.endsWith(".svg") && !it.endsWith(".ico") } ?: "")
                     }.filter { it.url.isNotBlank() && it.name.isNotBlank() }
                 }.getOrNull()
             }
@@ -238,11 +251,7 @@ fun RadioCard(act: MainActivity) {
             Text("📻", fontSize = 22.sp); Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text("רדיו", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                val st = Radio.stations.getOrNull(cur)
-                if (st != null) Text(
-                    (if (Radio.buffering) "מתחבר… " else if (Radio.playing) "מנגן: " else "מושהה: ") + st.name +
-                        (Radio.nowTitle?.let { " · $it" } ?: ""),
-                    color = if (Radio.playing) Accent else TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                RadioStatus()
             }
             if (cur >= 0) RoundBtn(40.dp, CardBg2, { Radio.stop(act) }) {
                 Box(Modifier.size(14.dp).clip(RoundedCornerShape(2.dp)).background(TextMain))
@@ -250,31 +259,8 @@ fun RadioCard(act: MainActivity) {
             IconButton(onClick = { edit = true }) { Icon(Icons.Filled.Edit, "עריכת תחנות", tint = Accent) }
         }
         Radio.error?.let { Text(it, color = Red, fontSize = 13.sp) }
-        Spacer(Modifier.height(8.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Radio.stations.withIndex().chunked(3).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { (i, s) ->
-                        val on = i == cur
-                        Row(Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(16.dp))
-                            .background(if (on) Accent.copy(alpha = .25f) else CardBg2)
-                            .clickable { if (on) Radio.toggle(act) else Radio.play(act, i) }
-                            .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center) {
-                            if (on) {
-                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                    MediaGlyph(if (Radio.playing) MIcon.Pause else MIcon.Play, Accent, 18.dp)
-                                }
-                                Spacer(Modifier.width(4.dp))
-                            }
-                            Text(s.name, color = TextMain, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                        }
-                    }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
+        Spacer(Modifier.height(10.dp))
+        StationsRow(act)
     }
     if (edit) RadioEditDialog(act) { edit = false }
 }
@@ -292,7 +278,7 @@ private fun RadioEditDialog(act: MainActivity, close: () -> Unit) {
         title = { Text("תחנות רדיו", color = TextMain) },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState(), enabled = dragIndex < 0)) {
-                if (Radio.stations.size > 1) Text("לשינוי הסדר: לחיצה ארוכה וגרירה", color = TextDim, fontSize = 12.sp,
+                if (Radio.stations.size > 1) Text("לשינוי הסדר: לחיצה ארוכה וגרירה · להחלפת תמונה: הקש על הסמל", color = TextDim, fontSize = 12.sp,
                     modifier = Modifier.padding(bottom = 6.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Radio.stations.forEachIndexed { i, s ->
@@ -325,7 +311,8 @@ private fun RadioEditDialog(act: MainActivity, close: () -> Unit) {
                                 )
                             }
                             .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("📻", fontSize = 18.sp); Spacer(Modifier.width(8.dp))
+                            Box(Modifier.clickable { act.pickStationIcon(i) }) { StationIcon(s, 40.dp) }
+                            Spacer(Modifier.width(8.dp))
                             Text(s.name, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             IconButton(onClick = {
@@ -378,7 +365,7 @@ private fun RadioAddDialog(act: MainActivity, close: () -> Unit) {
                         r.forEach { f ->
                             val have = Radio.stations.any { it.urls.contains(f.url) }
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBg2)
-                                .clickable(enabled = !have) { Radio.save(act, Radio.stations + RadioStation(f.name, listOf(f.url))) }
+                                .clickable(enabled = !have) { Radio.save(act, Radio.stations + RadioStation(f.name, listOf(f.url), f.favicon)) }
                                 .padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(f.name, color = TextMain, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -400,4 +387,85 @@ private fun RadioAddDialog(act: MainActivity, close: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = close) { Text("סגור", fontSize = 16.sp) } },
     )
+}
+
+// ---- station icons ----
+
+private val iconCache = mutableMapOf<String, android.graphics.Bitmap?>()
+
+/** Loads a station picture (file path or https address) off the main thread, cached. */
+@Composable
+fun stationBitmap(icon: String): android.graphics.Bitmap? {
+    if (icon.isBlank()) return null
+    val state = produceState(initialValue = iconCache[icon], icon) {
+        if (iconCache.containsKey(icon)) { value = iconCache[icon]; return@produceState }
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                if (icon.startsWith("http")) {
+                    val c = URL(icon).openConnection() as HttpURLConnection
+                    c.connectTimeout = 8000; c.readTimeout = 8000; c.setRequestProperty("User-Agent", "CarLauncher/1.0")
+                    c.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+                } else android.graphics.BitmapFactory.decodeFile(icon)
+            }.getOrNull()
+        }
+        iconCache[icon] = value
+    }
+    return state.value
+}
+
+fun clearStationIcon(icon: String) { iconCache.remove(icon) }
+
+/** Round station badge, the same shape and size as the favourite contacts. */
+@Composable
+fun StationIcon(s: RadioStation, size: androidx.compose.ui.unit.Dp, on: Boolean = false) {
+    val bmp = stationBitmap(s.icon)
+    val ring = if (on) Modifier.border(3.dp, Accent, CircleShape) else Modifier
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        if (bmp != null) {
+            androidx.compose.foundation.Image(bmp.asImageBitmap(), s.name,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clip(CircleShape).background(Color.White).then(ring))
+        } else {
+            val c = if (s.color != 0) Color(s.color) else avatarColors[(s.name.hashCode() and 0x7fffffff) % avatarColors.size]
+            val label = s.label.ifBlank { s.name.trim().take(2) }
+            Box(Modifier.fillMaxSize().clip(CircleShape).background(c).then(ring), contentAlignment = Alignment.Center) {
+                Text(label, color = if (s.label == "גלצ" || s.label == "גלגלצ") Color(0xFFFACC15) else Color.White,
+                    fontWeight = FontWeight.Black, maxLines = 1,
+                    fontSize = (size.value * (if (label.length <= 2) .38f else if (label.length <= 4) .27f else .22f)).sp)
+            }
+        }
+        if (on) Box(Modifier.align(Alignment.BottomStart).size(size * .36f).clip(CircleShape).background(Accent),
+            contentAlignment = Alignment.Center) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                MediaGlyph(if (Radio.playing) MIcon.Pause else MIcon.Play, Color(0xFF0B0F14), size * .24f)
+            }
+        }
+    }
+}
+
+/** Stations as round icons in a scrolling row (like favourites). Tap = play / pause. */
+@Composable
+fun StationsRow(act: MainActivity) {
+    val cur = Radio.currentIndex
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Radio.stations.forEachIndexed { i, s ->
+            val on = i == cur
+            Column(Modifier.width(72.dp).clip(RoundedCornerShape(12.dp))
+                .clickable { if (on) Radio.toggle(act) else Radio.play(act, i) },
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                StationIcon(s, 60.dp, on)
+                Text(s.name, color = if (on) Accent else TextMain, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+}
+
+/** One status line: what the radio plays now. */
+@Composable
+fun RadioStatus() {
+    val st = Radio.stations.getOrNull(Radio.currentIndex) ?: return
+    Text((if (Radio.buffering) "מתחבר… " else if (Radio.playing) "מנגן: " else "מושהה: ") + st.name +
+        (Radio.nowTitle?.let { " · $it" } ?: ""),
+        color = if (Radio.playing) Accent else TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
