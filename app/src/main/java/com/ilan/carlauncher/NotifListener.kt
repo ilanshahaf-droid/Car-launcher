@@ -82,6 +82,14 @@ class NotifListener : NotificationListenerService() {
         }
 
         fun play() = controller?.transportControls?.play()
+
+        @Volatile private var instance: NotifListener? = null
+
+        /** Resume playback in a given app if it has a media session (e.g. Spotify paused in the background). */
+        fun playPackage(pkg: String): Boolean {
+            val c = instance?.watched?.firstOrNull { it.packageName == pkg } ?: return false
+            return runCatching { c.transportControls.play(); true }.getOrDefault(false)
+        }
         fun pause() = controller?.transportControls?.pause()
         fun next() = controller?.transportControls?.skipToNext()
         fun prev() = controller?.transportControls?.skipToPrevious()
@@ -121,6 +129,7 @@ class NotifListener : NotificationListenerService() {
     private fun repick() = pickController(watched)
 
     override fun onListenerConnected() {
+        instance = this
         connected = true
         runCatching {
             val sm = getSystemService(MediaSessionManager::class.java)
@@ -133,6 +142,7 @@ class NotifListener : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        if (instance === this) instance = null
         connected = false
         runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsListener) }
         watched.forEach { runCatching { it.unregisterCallback(watchCallback) } }

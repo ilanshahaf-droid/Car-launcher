@@ -143,11 +143,17 @@ object Radio {
     fun play(ctx: Context, index: Int) {
         if (index !in stations.indices) return
         error = null; nowTitle = null; urlTry.clear()
+        sp(ctx).edit().putInt("last", index).apply()
         withController(ctx) { c ->
             c.setMediaItems(stations.mapIndexed { i, s -> item(i, s, s.urls.first()) }, index, C.TIME_UNSET)
             c.prepare(); c.play()
         }
     }
+
+    fun pause(ctx: Context) { if (future != null) withController(ctx) { c -> c.pause() } }
+
+    /** Last station played (to resume when switching back to the radio) */
+    fun lastIndex(ctx: Context) = sp(ctx).getInt("last", 0).coerceIn(0, (stations.size - 1).coerceAtLeast(0))
 
     fun toggle(ctx: Context) = withController(ctx) { c -> if (c.isPlaying) c.pause() else { if (c.playbackState == Player.STATE_IDLE) c.prepare(); c.play() } }
 

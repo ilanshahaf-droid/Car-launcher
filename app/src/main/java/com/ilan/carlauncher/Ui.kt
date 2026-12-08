@@ -382,7 +382,15 @@ fun MediaCard(act: MainActivity) {
             (MUSIC_APPS.map { (k, v) -> k to v.first } + ("radio" to "📻 רדיו")).forEach { (k, label) ->
                 FilterChip(act.musicSource == k, {
                     act.musicSource = k; act.prefs.musicSource = k
-                    if (k != "radio") { act.prefs.musicCard = k; NotifListener.preferredPkg = musicPkg(k) }
+                    if (k == "radio") {
+                        // back to the radio: resume the last station (other players stop on their own – audio focus)
+                        if (!Radio.playing) Radio.play(act, if (Radio.currentIndex >= 0) Radio.currentIndex else Radio.lastIndex(act))
+                    } else {
+                        // switch to Spotify / Pocket Casts: stop the radio and continue playing there
+                        act.prefs.musicCard = k; NotifListener.preferredPkg = musicPkg(k)
+                        if (Radio.playing) Radio.pause(act)
+                        if (!NotifListener.playPackage(musicPkg(k))) act.openApp(musicPkg(k))
+                    }
                 }, label = { Text(label, fontSize = 14.sp) })
             }
         }
@@ -1064,7 +1072,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.32.1", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.33", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
