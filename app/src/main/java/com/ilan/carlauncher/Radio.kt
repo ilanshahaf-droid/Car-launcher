@@ -482,11 +482,14 @@ fun IconCropDialog(act: MainActivity, bmp: android.graphics.Bitmap) {
     val v = with(LocalDensity.current) { viewDp.toPx() }
     val w = bmp.width.toFloat(); val h = bmp.height.toFloat()
     val base = v / minOf(w, h)                       // zoom 1 = the picture just covers the circle
-    var zoom by remember(bmp) { mutableFloatStateOf(1f) }
+    val fit = minOf(w, h) / maxOf(w, h)              // zoom where the whole picture fits inside the circle
+    val minZoom = fit * 0.3f
+    var zoom by remember(bmp) { mutableFloatStateOf(fit) }
     var off by remember(bmp) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     fun clamp(o: androidx.compose.ui.geometry.Offset, z: Float): androidx.compose.ui.geometry.Offset {
         val k = base * z
-        val mx = ((w * k - v) / 2).coerceAtLeast(0f); val my = ((h * k - v) / 2).coerceAtLeast(0f)
+        // bigger than the circle: may not show empty edges; smaller: may move anywhere inside it
+        val mx = kotlin.math.abs(w * k - v) / 2; val my = kotlin.math.abs(h * k - v) / 2
         return androidx.compose.ui.geometry.Offset(o.x.coerceIn(-mx, mx), o.y.coerceIn(-my, my))
     }
     AlertDialog(
@@ -495,14 +498,14 @@ fun IconCropDialog(act: MainActivity, bmp: android.graphics.Bitmap) {
         title = { Text("מיקום התמונה בעיגול", color = TextMain) },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                Text("גרור כדי להזיז · צבוט או השתמש במחוון כדי להגדיל", color = TextDim, fontSize = 13.sp)
+                Text("גרור כדי להזיז · צבוט או השתמש במחוון כדי להגדיל או להקטין", color = TextDim, fontSize = 13.sp)
                 Spacer(Modifier.height(10.dp))
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     androidx.compose.foundation.Canvas(Modifier.size(viewDp).clip(CircleShape).background(Color.White)
                         .border(3.dp, Accent, CircleShape)
                         .pointerInput(bmp) {
                             detectTransformGestures { _, pan, gZoom, _ ->
-                                zoom = (zoom * gZoom).coerceIn(1f, 6f)
+                                zoom = (zoom * gZoom).coerceIn(minZoom, 6f)
                                 off = clamp(off + pan, zoom)
                             }
                         }) {
@@ -517,18 +520,17 @@ fun IconCropDialog(act: MainActivity, bmp: android.graphics.Bitmap) {
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("−", color = TextDim, fontSize = 20.sp)
-                    Slider(zoom, { zoom = it; off = clamp(off, it) }, valueRange = 1f..6f, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+                    Slider(zoom, { zoom = it; off = clamp(off, it) }, valueRange = minZoom..6f, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
                     Text("+", color = TextDim, fontSize = 20.sp)
                 }
             }
         },
         confirmButton = {
             Button(onClick = {
+                // where the picture sits inside the circle, as fractions of the circle (0..1, may go beyond)
                 val k = base * zoom
-                val side = v / k
-                val left = (w / 2 - (v / 2 + off.x) / k).coerceIn(0f, (w - side).coerceAtLeast(0f))
-                val top = (h / 2 - (v / 2 + off.y) / k).coerceIn(0f, (h - side).coerceAtLeast(0f))
-                act.saveStationIcon(bmp, left, top, minOf(side, w, h))
+                val dw = w * k; val dh = h * k
+                act.saveStationIcon(bmp, (v / 2 + off.x - dw / 2) / v, (v / 2 + off.y - dh / 2) / v, dw / v, dh / v)
             }) { Text("שמור") }
         },
         dismissButton = { TextButton(onClick = { act.cropBitmap = null }) { Text("ביטול") } },

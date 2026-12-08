@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
     var cropIndex = -1
 
     /** Saves the part of the picture the user placed inside the circle. */
-    fun saveStationIcon(src: android.graphics.Bitmap, left: Float, top: Float, side: Float) {
+    fun saveStationIcon(src: android.graphics.Bitmap, fx: Float, fy: Float, fw: Float, fh: Float) {
         val i = cropIndex
         cropBitmap = null
         if (i !in Radio.stations.indices) return
@@ -89,8 +89,9 @@ class MainActivity : ComponentActivity() {
             val out = android.graphics.Bitmap.createBitmap(256, 256, android.graphics.Bitmap.Config.ARGB_8888)
             val c = android.graphics.Canvas(out)
             c.drawColor(android.graphics.Color.WHITE)
-            c.drawBitmap(src, android.graphics.Rect(left.toInt(), top.toInt(), (left + side).toInt(), (top + side).toInt()),
-                android.graphics.Rect(0, 0, 256, 256), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+            val n = 256f
+            c.drawBitmap(src, null, android.graphics.RectF(fx * n, fy * n, (fx + fw) * n, (fy + fh) * n),
+                android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
             val f = java.io.File(filesDir, "radio_${System.currentTimeMillis()}.png")
             f.outputStream().use { out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
             val old = Radio.stations[i].icon
