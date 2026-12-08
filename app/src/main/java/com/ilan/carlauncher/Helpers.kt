@@ -240,6 +240,7 @@ fun Context.openBluetoothSettings() {
 /** Stops everything that belongs to a drive (gate tracking, notifications) and asks the screen to close. */
 fun exitDrivingMode(ctx: Context) {
     GateWatchService.stop(ctx)
+    Radio.stop(ctx)
     TripService.stop(ctx)
     Prefs(ctx).connectedAt = 0L
     Launch.cancelNotice(ctx)

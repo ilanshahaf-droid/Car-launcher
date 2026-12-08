@@ -183,6 +183,7 @@ fun Dashboard(act: MainActivity, landscape: Boolean, openCar: () -> Unit = {}, o
                 "favorites" -> FavoritesCard(act)
                 "toReturn" -> ReturnCallsCard(act)
                 "media" -> MediaCard(act)
+                "radio" -> RadioCard(act)
                 "whatsapp" -> WhatsAppCard(act)
                 "gmail" -> GmailCard(act)
                 "messages" -> MessagesCard(act)
@@ -1037,7 +1038,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.29", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.30", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

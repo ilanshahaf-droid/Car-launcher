@@ -136,6 +136,7 @@ class MainActivity : ComponentActivity() {
         reloadFavorites()
         Look.load(this)
         Parking.load(this)
+        Radio.load(this)
         FavApps.load(this); FavApps.loadSplit(this)
         NotifListener.preferredPkg = musicPkg(prefs.musicCard)
         gates = GateStore.load(this)
