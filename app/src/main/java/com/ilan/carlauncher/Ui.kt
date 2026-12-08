@@ -377,10 +377,13 @@ fun RoundBtn(size: Dp, bg: Color, onClick: () -> Unit, content: @Composable () -
 fun MediaCard(act: MainActivity) {
     if (act.radioMode != "combined") { MediaRow(act); return }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(CardBg).padding(bottom = 10.dp)) {
+        // small source pills
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             (MUSIC_APPS.map { (k, v) -> k to v.first } + ("radio" to "📻 רדיו")).forEach { (k, label) ->
-                FilterChip(act.musicSource == k, {
+                val sel = act.musicSource == k
+                Box(Modifier.height(30.dp).clip(RoundedCornerShape(15.dp))
+                    .background(if (sel) Accent.copy(alpha = .25f) else CardBg2).clickable {
                     act.musicSource = k; act.prefs.musicSource = k
                     if (k == "radio") {
                         // back to the radio: resume the last station (other players stop on their own – audio focus)
@@ -391,17 +394,15 @@ fun MediaCard(act: MainActivity) {
                         if (Radio.playing) Radio.pause(act)
                         NotifListener.startPackage(act, musicPkg(k))   // stays here, does not open the app
                     }
-                }, label = { Text(label, fontSize = 14.sp) })
+                }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                    Text(label, color = if (sel) TextMain else TextDim, fontSize = 13.sp,
+                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+                }
             }
         }
         MediaRow(act)
-        if (act.musicSource == "radio") {
-            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { RadioStatus() }
-            }
-            Spacer(Modifier.height(6.dp))
-            Box(Modifier.padding(horizontal = 12.dp)) { StationsRow(act) }
-        }
+        // stations: small logos only (the one playing is ringed; its name is in the player row)
+        if (act.musicSource == "radio") Box(Modifier.padding(horizontal = 12.dp)) { StationsRow(act, compact = true) }
     }
 }
 
@@ -415,7 +416,9 @@ fun MediaRow(act: MainActivity) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(CardBg)
         .clickable { act.openApp(m?.pkg ?: musicPkg(act.prefs.musicCard)) }.padding(10.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(CardBg2), contentAlignment = Alignment.Center) {
+        val radioSt = if (m?.pkg == act.packageName) Radio.stations.getOrNull(Radio.currentIndex) else null
+        if (radioSt != null) StationIcon(radioSt, 52.dp)
+        else Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(CardBg2), contentAlignment = Alignment.Center) {
             val art = m?.art
             if (art != null) Image(art.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             else Text("♪", color = Accent, fontSize = 26.sp)
@@ -424,7 +427,8 @@ fun MediaRow(act: MainActivity) {
         Column(Modifier.weight(1f)) {
             Text(if (m != null && m.title.isNotBlank()) m.title else if (enabled) "אין מוזיקה פעילה" else "נדרשת גישה להתראות",
                 color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(m?.artist?.takeIf { it.isNotBlank() } ?: if (m == null) "הקש לפתיחת " + musicLabel(act.prefs.musicCard) else "",
+            Text(if (radioSt != null) (if (Radio.buffering) "מתחבר…" else Radio.nowTitle ?: "רדיו")
+                else m?.artist?.takeIf { it.isNotBlank() } ?: if (m == null) "הקש לפתיחת " + musicLabel(act.prefs.musicCard) else "",
                 color = TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(6.dp))
@@ -1078,7 +1082,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.33.1", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.34", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

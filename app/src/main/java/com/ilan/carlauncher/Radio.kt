@@ -452,8 +452,17 @@ fun StationIcon(s: RadioStation, size: androidx.compose.ui.unit.Dp, on: Boolean 
 
 /** Stations as round icons in a scrolling row (like favourites). Tap = play / pause. */
 @Composable
-fun StationsRow(act: MainActivity) {
+fun StationsRow(act: MainActivity, compact: Boolean = false) {
     val cur = Radio.currentIndex
+    if (compact) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Radio.stations.forEachIndexed { i, s ->
+                val on = i == cur
+                Box(Modifier.clip(CircleShape).clickable { if (on) Radio.toggle(act) else Radio.play(act, i) }) { StationIcon(s, 46.dp, on) }
+            }
+        }
+        return
+    }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Radio.stations.forEachIndexed { i, s ->
             val on = i == cur
