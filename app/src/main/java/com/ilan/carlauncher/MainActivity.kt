@@ -64,10 +64,33 @@ class MainActivity : ComponentActivity() {
         val i = iconFor; iconFor = -1
         if (uri == null || i !in Radio.stations.indices) return@registerForActivityResult
         runCatching {
-            val src = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: return@runCatching
-            val side = minOf(src.width, src.height)
-            val sq = android.graphics.Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
-            val out = android.graphics.Bitmap.createScaledBitmap(sq, 192, 192, true)
+            // decode at a sensible size, then let the user place it inside the circle
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
+            var sample = 1
+            while (maxOf(o.outWidth, o.outHeight) / sample > 1600) sample *= 2
+            val src = contentResolver.openInputStream(uri)?.use {
+                android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+            } ?: return@runCatching
+            cropIndex = i; cropBitmap = src
+        }
+    }
+
+    /** Picture waiting to be positioned in the circle (crop dialog) */
+    var cropBitmap by mutableStateOf<android.graphics.Bitmap?>(null)
+    var cropIndex = -1
+
+    /** Saves the part of the picture the user placed inside the circle. */
+    fun saveStationIcon(src: android.graphics.Bitmap, left: Float, top: Float, side: Float) {
+        val i = cropIndex
+        cropBitmap = null
+        if (i !in Radio.stations.indices) return
+        runCatching {
+            val out = android.graphics.Bitmap.createBitmap(256, 256, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(out)
+            c.drawColor(android.graphics.Color.WHITE)
+            c.drawBitmap(src, android.graphics.Rect(left.toInt(), top.toInt(), (left + side).toInt(), (top + side).toInt()),
+                android.graphics.Rect(0, 0, 256, 256), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
             val f = java.io.File(filesDir, "radio_${System.currentTimeMillis()}.png")
             f.outputStream().use { out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
             val old = Radio.stations[i].icon

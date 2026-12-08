@@ -469,3 +469,67 @@ fun RadioStatus() {
         (Radio.nowTitle?.let { " · $it" } ?: ""),
         color = if (Radio.playing) Accent else TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
+
+/**
+ * Position a picture inside the round icon: drag to move, pinch or use the slider to zoom.
+ * The circle shows exactly what the icon will look like.
+ */
+@Composable
+fun IconCropDialog(act: MainActivity, bmp: android.graphics.Bitmap) {
+    val img = remember(bmp) { bmp.asImageBitmap() }
+    val viewDp = 240.dp
+    val v = with(LocalDensity.current) { viewDp.toPx() }
+    val w = bmp.width.toFloat(); val h = bmp.height.toFloat()
+    val base = v / minOf(w, h)                       // zoom 1 = the picture just covers the circle
+    var zoom by remember(bmp) { mutableFloatStateOf(1f) }
+    var off by remember(bmp) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    fun clamp(o: androidx.compose.ui.geometry.Offset, z: Float): androidx.compose.ui.geometry.Offset {
+        val k = base * z
+        val mx = ((w * k - v) / 2).coerceAtLeast(0f); val my = ((h * k - v) / 2).coerceAtLeast(0f)
+        return androidx.compose.ui.geometry.Offset(o.x.coerceIn(-mx, mx), o.y.coerceIn(-my, my))
+    }
+    AlertDialog(
+        onDismissRequest = { act.cropBitmap = null },
+        containerColor = CardBg,
+        title = { Text("מיקום התמונה בעיגול", color = TextMain) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Text("גרור כדי להזיז · צבוט או השתמש במחוון כדי להגדיל", color = TextDim, fontSize = 13.sp)
+                Spacer(Modifier.height(10.dp))
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    androidx.compose.foundation.Canvas(Modifier.size(viewDp).clip(CircleShape).background(Color.White)
+                        .border(3.dp, Accent, CircleShape)
+                        .pointerInput(bmp) {
+                            androidx.compose.foundation.gestures.detectTransformGestures { _, pan, gZoom, _ ->
+                                zoom = (zoom * gZoom).coerceIn(1f, 6f)
+                                off = clamp(off + pan, zoom)
+                            }
+                        }) {
+                        val k = base * zoom
+                        val dw = w * k; val dh = h * k
+                        drawImage(img,
+                            dstOffset = androidx.compose.ui.unit.IntOffset((v / 2 + off.x - dw / 2).roundToInt(), (v / 2 + off.y - dh / 2).roundToInt()),
+                            dstSize = androidx.compose.ui.unit.IntSize(dw.roundToInt(), dh.roundToInt()),
+                            filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("−", color = TextDim, fontSize = 20.sp)
+                    Slider(zoom, { zoom = it; off = clamp(off, it) }, valueRange = 1f..6f, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+                    Text("+", color = TextDim, fontSize = 20.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val k = base * zoom
+                val side = v / k
+                val left = (w / 2 - (v / 2 + off.x) / k).coerceIn(0f, (w - side).coerceAtLeast(0f))
+                val top = (h / 2 - (v / 2 + off.y) / k).coerceIn(0f, (h - side).coerceAtLeast(0f))
+                act.saveStationIcon(bmp, left, top, minOf(side, w, h))
+            }) { Text("שמור") }
+        },
+        dismissButton = { TextButton(onClick = { act.cropBitmap = null }) { Text("ביטול") } },
+    )
+}
