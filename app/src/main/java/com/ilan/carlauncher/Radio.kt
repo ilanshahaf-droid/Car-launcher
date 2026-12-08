@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -500,7 +501,7 @@ fun IconCropDialog(act: MainActivity, bmp: android.graphics.Bitmap) {
                     androidx.compose.foundation.Canvas(Modifier.size(viewDp).clip(CircleShape).background(Color.White)
                         .border(3.dp, Accent, CircleShape)
                         .pointerInput(bmp) {
-                            androidx.compose.foundation.gestures.detectTransformGestures { _, pan, gZoom, _ ->
+                            detectTransformGestures { _, pan, gZoom, _ ->
                                 zoom = (zoom * gZoom).coerceIn(1f, 6f)
                                 off = clamp(off + pan, zoom)
                             }
