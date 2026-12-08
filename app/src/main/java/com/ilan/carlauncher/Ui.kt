@@ -389,7 +389,7 @@ fun MediaCard(act: MainActivity) {
                         // switch to Spotify / Pocket Casts: stop the radio and continue playing there
                         act.prefs.musicCard = k; NotifListener.preferredPkg = musicPkg(k)
                         if (Radio.playing) Radio.pause(act)
-                        if (!NotifListener.playPackage(musicPkg(k))) act.openApp(musicPkg(k))
+                        NotifListener.startPackage(act, musicPkg(k))   // stays here, does not open the app
                     }
                 }, label = { Text(label, fontSize = 14.sp) })
             }
@@ -432,9 +432,15 @@ fun MediaRow(act: MainActivity) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 RoundBtn(42.dp, CardBg2, { NotifListener.prev() }) { MediaGlyph(MIcon.Prev, TextMain, 22.dp) }
                 RoundBtn(52.dp, Accent, {
+                    val combined = act.radioMode == "combined"
+                    val wanted = if (act.musicSource == "radio") null else musicPkg(act.musicSource)
                     when {
-                        m == null -> { if (!enabled) act.openNotificationAccess() else act.openApp(musicPkg(act.prefs.musicCard)) }
-                        m.playing -> NotifListener.pause()
+                        m?.playing == true -> NotifListener.pause()
+                        // combined block: ▶ starts the chosen source, even if another player is the one on screen
+                        combined && act.musicSource == "radio" && m?.pkg != act.packageName ->
+                            Radio.play(act, if (Radio.currentIndex >= 0) Radio.currentIndex else Radio.lastIndex(act))
+                        combined && wanted != null && m?.pkg != wanted -> NotifListener.startPackage(act, wanted)
+                        m == null -> { if (!enabled) act.openNotificationAccess() else NotifListener.startPackage(act, musicPkg(act.prefs.musicCard)) }
                         else -> NotifListener.play()
                     }
                 }) { MediaGlyph(if (m?.playing == true) MIcon.Pause else MIcon.Play, Color(0xFF0B0F14), 28.dp) }
@@ -1072,7 +1078,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.33", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.33.1", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

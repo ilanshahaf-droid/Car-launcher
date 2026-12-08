@@ -85,6 +85,19 @@ class NotifListener : NotificationListenerService() {
 
         @Volatile private var instance: NotifListener? = null
 
+        /**
+         * Start playback in an app without opening it: through its media session if it has one,
+         * otherwise with a "play" media-button press sent to that app (Spotify / Pocket Casts resume their last item).
+         */
+        fun startPackage(ctx: Context, pkg: String) {
+            if (playPackage(pkg)) return
+            listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP).forEach { a ->
+                val i = android.content.Intent(android.content.Intent.ACTION_MEDIA_BUTTON).setPackage(pkg)
+                    .putExtra(android.content.Intent.EXTRA_KEY_EVENT, android.view.KeyEvent(a, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+                runCatching { ctx.sendBroadcast(i) }
+            }
+        }
+
         /** Resume playback in a given app if it has a media session (e.g. Spotify paused in the background). */
         fun playPackage(pkg: String): Boolean {
             val c = instance?.watched?.firstOrNull { it.packageName == pkg } ?: return false
