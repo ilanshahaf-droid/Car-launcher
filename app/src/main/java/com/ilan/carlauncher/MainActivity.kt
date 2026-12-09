@@ -57,6 +57,8 @@ class MainActivity : ComponentActivity() {
     /** Opened from the weekly reminder: show the odometer dialog */
     var pendingOdo by mutableStateOf(false)
     var radioMode by mutableStateOf("separate")
+    /** non-null = the "מתי לצאת" planner is open */
+    var leaveDraft by mutableStateOf<LeaveDraft?>(null)
     var musicSource by mutableStateOf("spotify")
 
     private var iconFor = -1
@@ -187,6 +189,7 @@ class MainActivity : ComponentActivity() {
         Look.load(this)
         Parking.load(this)
         Radio.load(this)
+        Leave.load(this)
         radioMode = prefs.radioMode; musicSource = prefs.musicSource
         FavApps.load(this); FavApps.loadSplit(this)
         NotifListener.preferredPkg = musicPkg(prefs.musicCard)

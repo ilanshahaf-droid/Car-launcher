@@ -1,0 +1,398 @@
+package com.ilan.carlauncher
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+// ======================= "מתי לצאת" – leave-time planner =======================
+
+/**
+ * A planned drive: get to [destName] by [arriveAt]. [travelMin] is the estimated drive (with the traffic allowance),
+ * [bufferMin] a safety margin; departure = arrival − travel − buffer. A reminder fires [remindBefore] minutes before it.
+ */
+data class LeavePlan(
+    val id: Long, val destName: String, val lat: Double, val lon: Double, val arriveAt: Long,
+    val fromLat: Double, val fromLon: Double, val fromName: String,
+    val travelMin: Int, val bufferMin: Int, val remind: Boolean, val remindBefore: Int, val calcAt: Long,
+) {
+    val departAt get() = arriveAt - (travelMin + bufferMin) * 60_000L
+}
+
+/** What the planner dialog starts with (e.g. from a calendar event). */
+data class LeaveDraft(val destText: String = "", val arriveAt: Long = 0L)
+
+object Leave {
+    var plans by mutableStateOf<List<LeavePlan>>(emptyList())
+
+    private fun sp(ctx: Context) = ctx.applicationContext.getSharedPreferences("leave", Context.MODE_PRIVATE)
+
+    fun load(ctx: Context) {
+        val now = System.currentTimeMillis()
+        plans = runCatching {
+            val a = JSONArray(sp(ctx).getString("plans", "[]"))
+            (0 until a.length()).map { i ->
+                val o = a.getJSONObject(i)
+                LeavePlan(o.getLong("id"), o.getString("dest"), o.getDouble("lat"), o.getDouble("lon"), o.getLong("arrive"),
+                    o.optDouble("flat", 0.0), o.optDouble("flon", 0.0), o.optString("from"),
+                    o.optInt("travel"), o.optInt("buffer", 10), o.optBoolean("remind", true), o.optInt("before", 5), o.optLong("calc"))
+            }
+        }.getOrDefault(emptyList()).filter { it.arriveAt > now - 30 * 60_000L }.sortedBy { it.arriveAt }
+    }
+
+    private fun persist(ctx: Context) {
+        val a = JSONArray()
+        plans.forEach { p ->
+            a.put(JSONObject().put("id", p.id).put("dest", p.destName).put("lat", p.lat).put("lon", p.lon).put("arrive", p.arriveAt)
+                .put("flat", p.fromLat).put("flon", p.fromLon).put("from", p.fromName).put("travel", p.travelMin)
+                .put("buffer", p.bufferMin).put("remind", p.remind).put("before", p.remindBefore).put("calc", p.calcAt))
+        }
+        sp(ctx).edit().putString("plans", a.toString()).apply()
+    }
+
+    fun put(ctx: Context, p: LeavePlan) {
+        plans = (plans.filterNot { it.id == p.id } + p).sortedBy { it.arriveAt }
+        persist(ctx); schedule(ctx, p)
+    }
+
+    fun remove(ctx: Context, id: Long) {
+        plans = plans.filterNot { it.id == id }
+        persist(ctx); cancel(ctx, id)
+        runCatching { ctx.getSystemService(NotificationManager::class.java).cancel(noteId(id)) }
+    }
+
+    private fun noteId(id: Long) = 6000 + (id % 1000).toInt()
+
+    // ---- traffic allowance: the free route service has no live traffic ----
+    /** Rush hours (Sun–Thu 7:00–9:30, 15:30–18:30) get +35%, other times +15%. */
+    fun trafficFactor(at: Long): Double {
+        val c = Calendar.getInstance().apply { timeInMillis = at }
+        val dow = c.get(Calendar.DAY_OF_WEEK)
+        val h = c.get(Calendar.HOUR_OF_DAY) + c.get(Calendar.MINUTE) / 60.0
+        val workday = dow in Calendar.SUNDAY..Calendar.THURSDAY
+        return if (workday && (h in 7.0..9.5 || h in 15.5..18.5)) 1.35 else 1.15
+    }
+
+    /**
+     * Driving time in minutes from the open OSRM route service (no traffic data), or null if offline.
+     * Runs off the main thread; callback on the main thread.
+     */
+    fun route(fromLat: Double, fromLon: Double, toLat: Double, toLon: Double, cb: (Int?, Double?) -> Unit) {
+        val main = Handler(Looper.getMainLooper())
+        Thread {
+            val r = routeBlocking(fromLat, fromLon, toLat, toLon)
+            main.post { cb(r?.first, r?.second) }
+        }.start()
+    }
+
+    fun routeBlocking(fromLat: Double, fromLon: Double, toLat: Double, toLon: Double): Pair<Int, Double>? = runCatching {
+        val u = URL("https://router.project-osrm.org/route/v1/driving/$fromLon,$fromLat;$toLon,$toLat?overview=false")
+        val c = u.openConnection() as HttpURLConnection
+        c.connectTimeout = 10000; c.readTimeout = 10000
+        c.setRequestProperty("User-Agent", "CarLauncher/1.0")
+        val j = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+        val r = j.getJSONArray("routes").getJSONObject(0)
+        (r.getDouble("duration") / 60.0).roundToInt() to r.getDouble("distance") / 1000.0
+    }.getOrNull()
+
+    // ---- reminders ----
+    private fun alarmIntent(ctx: Context, id: Long, action: String = "fire") =
+        PendingIntent.getBroadcast(ctx, (id % 100000).toInt(),
+            Intent(ctx, LeaveAlarmReceiver::class.java).setAction(action).putExtra("id", id),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    fun canExact(ctx: Context) = Build.VERSION.SDK_INT < 31 || ctx.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+
+    fun schedule(ctx: Context, p: LeavePlan, at: Long = p.departAt - p.remindBefore * 60_000L) {
+        cancel(ctx, p.id)
+        if (!p.remind || at < System.currentTimeMillis() - 60_000L) return
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        val pi = alarmIntent(ctx, p.id)
+        runCatching {
+            if (canExact(ctx)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        }
+    }
+
+    fun cancel(ctx: Context, id: Long) {
+        runCatching { ctx.getSystemService(AlarmManager::class.java).cancel(alarmIntent(ctx, id)) }
+    }
+
+    fun rescheduleAll(ctx: Context) { load(ctx); plans.forEach { schedule(ctx, it) } }
+
+    /** Opens Waze / Google Maps straight to the destination (used by the notification). */
+    fun navIntent(ctx: Context, p: LeavePlan): Intent {
+        val waze = Prefs(ctx).navApp == "waze" && ctx.installed("com.waze")
+        return (if (waze) Intent(Intent.ACTION_VIEW, Uri.parse("https://waze.com/ul?ll=${p.lat},${p.lon}&navigate=yes")).setPackage("com.waze")
+            else Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${p.lat},${p.lon}")).setPackage("com.google.android.apps.maps"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    fun notify(ctx: Context, p: LeavePlan, travelNow: Int?) {
+        if (Build.VERSION.SDK_INT >= 33 && !ctx.hasPerm(Manifest.permission.POST_NOTIFICATIONS)) return
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("leave", "תזכורת יציאה", NotificationManager.IMPORTANCE_HIGH))
+        val hm = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val nav = PendingIntent.getActivity(ctx, noteId(p.id), navIntent(ctx, p), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val snooze = alarmIntent(ctx, p.id, "snooze")
+        val text = "הגעה ב-${hm.format(Date(p.arriveAt))}" +
+            (travelNow?.let { " · נסיעה משוערת עכשיו ~$it דק׳" } ?: " · נסיעה משוערת ~${p.travelMin} דק׳") +
+            " · צא ב-${hm.format(Date(p.departAt))}"
+        val n = NotificationCompat.Builder(ctx, "leave")
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("⏰ זמן לצאת ל${p.destName}")
+            .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setContentIntent(nav)
+            .addAction(0, "🧭 נווט עכשיו", nav)
+            .addAction(0, "⏱ עוד 5 דק׳", snooze)
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(noteId(p.id), n) }
+    }
+}
+
+/** Fires the leave reminder: re-checks the drive time, then notifies. Also handles "5 more minutes". */
+class LeaveAlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val app = ctx.applicationContext
+        Leave.load(app)
+        val id = intent.getLongExtra("id", 0L)
+        val p = Leave.plans.firstOrNull { it.id == id } ?: return
+        if (intent.action == "snooze") {
+            runCatching { app.getSystemService(NotificationManager::class.java).cancel(6000 + (id % 1000).toInt()) }
+            Leave.schedule(app, p, System.currentTimeMillis() + 5 * 60_000L)
+            return
+        }
+        val pending = goAsync()
+        Thread {
+            runCatching {
+                val r = if (p.fromLat != 0.0) Leave.routeBlocking(p.fromLat, p.fromLon, p.lat, p.lon) else null
+                val now = r?.first?.let { (it * Leave.trafficFactor(System.currentTimeMillis())).roundToInt() }
+                Leave.notify(app, p, now)
+            }
+            pending.finish()
+        }.start()
+    }
+}
+
+/** Alarms are cleared on reboot – set them again. */
+class LeaveBootReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) Leave.rescheduleAll(ctx.applicationContext)
+    }
+}
+
+// ---------------- UI ----------------
+
+private val hm get() = SimpleDateFormat("HH:mm", Locale.getDefault())
+
+@Composable
+fun LeaveCard(act: MainActivity) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(30_000) } }
+    val list = Leave.plans.filter { it.arriveAt > now - 15 * 60_000L }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(CardBg).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("⏰", fontSize = 20.sp); Spacer(Modifier.width(8.dp))
+            Text("מתי לצאת", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { act.leaveDraft = LeaveDraft() }) { Text("＋ תכנון יציאה", color = Accent, fontSize = 14.sp) }
+        }
+        if (list.isEmpty()) Text("מגדירים יעד ושעת הגעה, ומקבלים מתי לצאת ותזכורת", color = TextDim, fontSize = 14.sp)
+        list.forEach { p ->
+            val mins = ((p.departAt - now) / 60_000L).toInt()
+            val late = mins < 0
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(CardBg2).padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(p.destName, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${dayWord(p.arriveAt)}הגעה ${hm.format(Date(p.arriveAt))} · נסיעה ~${p.travelMin} דק׳", color = TextDim, fontSize = 13.sp)
+                    Text(if (late) "היה צריך לצאת ב-${hm.format(Date(p.departAt))}" else
+                        "צא ב-${hm.format(Date(p.departAt))}" + if (mins < 180) " (בעוד ${fmtMins(mins)})" else "",
+                        color = if (late) Red else if (mins <= 15) Orange else Green, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+                RoundBtn(42.dp, CardBg, { act.startActivity(Leave.navIntent(act, p)) }) {
+                    Icon(Icons.Filled.LocationOn, "נווט", tint = Color(0xFF33CCFF), modifier = Modifier.size(22.dp))
+                }
+                RoundBtn(34.dp, Color.Transparent, { Leave.remove(act, p.id) }) {
+                    Icon(Icons.Filled.Close, "מחק", tint = TextDim, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}
+
+private fun fmtMins(m: Int) = if (m >= 60) "${m / 60}:${"%02d".format(m % 60)} ש׳" else "$m דק׳"
+
+private fun dayWord(t: Long): String {
+    val d = ((startOfDay(t) - startOfDay(System.currentTimeMillis())) / 86_400_000L).toInt()
+    return when (d) { 0 -> ""; 1 -> "מחר · "; else -> SimpleDateFormat("EEEE d.M · ", Locale("he", "IL")).format(Date(t)) }
+}
+
+/** A destination candidate shown as a chip. */
+private data class Dest(val name: String, val lat: Double = 0.0, val lon: Double = 0.0, val address: String = "")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LeavePlannerDialog(act: MainActivity, draft: LeaveDraft) {
+    val ctx = LocalContext.current
+    val close = { act.leaveDraft = null }
+    // destinations: saved places + home / work addresses
+    val dests = remember {
+        CarStore.places.map { Dest(it.name, it.lat, it.lon) } +
+            listOfNotNull(act.prefs.homeAddress.takeIf { it.isNotBlank() }?.let { Dest("הבית", address = it) },
+                act.prefs.workAddress.takeIf { it.isNotBlank() }?.let { Dest("העבודה", address = it) })
+    }
+    var dest by remember { mutableStateOf<Dest?>(null) }
+    var destText by remember { mutableStateOf(draft.destText) }
+    // arrival
+    val initial = Calendar.getInstance().apply {
+        timeInMillis = if (draft.arriveAt > 0) draft.arriveAt else System.currentTimeMillis() + 3600_000L
+        if (draft.arriveAt == 0L) { set(Calendar.MINUTE, (get(Calendar.MINUTE) / 15) * 15) }
+    }
+    var dayOffset by remember { mutableIntStateOf(((startOfDay(initial.timeInMillis) - startOfDay(System.currentTimeMillis())) / 86_400_000L).toInt().coerceIn(0, 6)) }
+    val time = rememberTimePickerState(initial.get(Calendar.HOUR_OF_DAY), initial.get(Calendar.MINUTE), is24Hour = true)
+    var buffer by remember { mutableIntStateOf(10) }
+    var remind by remember { mutableStateOf(true) }
+    var before by remember { mutableIntStateOf(5) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var result by remember { mutableStateOf<LeavePlan?>(null) }
+
+    fun arriveAt(): Long = Calendar.getInstance().apply {
+        timeInMillis = startOfDay(System.currentTimeMillis()); add(Calendar.DAY_OF_YEAR, dayOffset)
+        set(Calendar.HOUR_OF_DAY, time.hour); set(Calendar.MINUTE, time.minute)
+    }.timeInMillis
+
+    fun calculate() {
+        error = null; result = null; busy = true
+        val arrive = arriveAt()
+        val name = dest?.name ?: destText.trim()
+        fun withDest(lat: Double, lon: Double) {
+            currentLocation(ctx) { here ->
+                if (here == null) { busy = false; error = "לא התקבל מיקום נוכחי – בדוק שה-GPS דולק"; return@currentLocation }
+                Leave.route(here.latitude, here.longitude, lat, lon) { min, _ ->
+                    busy = false
+                    if (min == null) { error = "לא הצלחתי לחשב מסלול – בדוק את החיבור לאינטרנט"; return@route }
+                    val travel = (min * Leave.trafficFactor(arrive - min * 60_000L)).roundToInt().coerceAtLeast(1)
+                    result = LeavePlan(System.currentTimeMillis(), name, lat, lon, arrive, here.latitude, here.longitude, "מיקום נוכחי",
+                        travel, buffer, remind, before, System.currentTimeMillis())
+                }
+            }
+        }
+        val d = dest
+        when {
+            d != null && d.lat != 0.0 -> withDest(d.lat, d.lon)
+            else -> {
+                val addr = d?.address ?: destText.trim()
+                geocode(ctx, addr) { lat, lon ->
+                    if (lat == null || lon == null) { busy = false; error = "הכתובת לא נמצאה" } else withDest(lat, lon)
+                }
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) close() },
+        containerColor = CardBg,
+        title = { Text("⏰ מתי לצאת", color = TextMain) },
+        text = {
+            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("יעד", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                if (dests.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    dests.forEach { d -> FilterChip(dest == d, { dest = if (dest == d) null else d; result = null }, label = { Text(d.name) }) }
+                }
+                OutlinedTextField(if (dest != null) "" else destText, { destText = it; dest = null; result = null },
+                    label = { Text("או כתובת (רחוב, מספר, עיר)") }, singleLine = true, enabled = dest == null, modifier = Modifier.fillMaxWidth())
+
+                Text("שעת הגעה", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (0..6).forEach { d ->
+                        val label = when (d) { 0 -> "היום"; 1 -> "מחר"; else -> SimpleDateFormat("EEE d.M", Locale("he", "IL"))
+                            .format(Date(System.currentTimeMillis() + d * 86_400_000L)) }
+                        FilterChip(dayOffset == d, { dayOffset = d; result = null }, label = { Text(label) })
+                    }
+                }
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TimeInput(time) }
+                }
+
+                Text("מרווח ביטחון", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0, 5, 10, 15, 20, 30).forEach { b -> FilterChip(buffer == b, { buffer = b; result = result?.copy(bufferMin = b) }, label = { Text("$b דק׳") }) }
+                }
+                ToggleRow("תזכורת ליציאה", remind) { remind = it; result = result?.copy(remind = it) }
+                if (remind) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("כמה לפני:", color = TextDim, fontSize = 13.sp)
+                    listOf(0, 5, 10, 15, 30).forEach { b ->
+                        FilterChip(before == b, { before = b; result = result?.copy(remindBefore = b) }, label = { Text(if (b == 0) "בזמן" else "$b דק׳") })
+                    }
+                }
+                if (remind && !Leave.canExact(ctx)) Text("לתזכורת בדיוק בזמן: הקש כאן ואשר \"התראות ותזכורות\"", color = Accent, fontSize = 13.sp,
+                    modifier = Modifier.clickable {
+                        runCatching { ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}"))) }
+                    })
+
+                Button(onClick = { calculate() }, enabled = !busy && (dest != null || destText.isNotBlank()),
+                    modifier = Modifier.fillMaxWidth()) { Text("חשב מתי לצאת") }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                error?.let { Text(it, color = Red, fontSize = 14.sp) }
+                result?.let { r ->
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CardBg2).padding(12.dp)) {
+                        Text("צא ב-${hm.format(Date(r.departAt))}", color = Green, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("נסיעה משוערת ~${r.travelMin} דק׳ (כולל תוספת לעומס) + ${r.bufferMin} דק׳ מרווח", color = TextDim, fontSize = 13.sp)
+                        if (r.departAt < System.currentTimeMillis()) Text("כדאי לצאת כבר עכשיו!", color = Red, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        else if (r.remind) Text("תזכורת תישלח ב-${hm.format(Date(r.departAt - r.remindBefore * 60_000L))}", color = TextDim, fontSize = 13.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = result != null && !busy, onClick = { result?.let { Leave.put(act, it) }; close() }) { Text("שמור") }
+        },
+        dismissButton = { TextButton(onClick = close, enabled = !busy) { Text("ביטול") } },
+    )
+}

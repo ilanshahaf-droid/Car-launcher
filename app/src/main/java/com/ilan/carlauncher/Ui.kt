@@ -121,6 +121,7 @@ fun CarApp(act: MainActivity) {
             }
             ReplyDialog(act)
             act.cropBitmap?.let { IconCropDialog(act, it) }
+            act.leaveDraft?.let { LeavePlannerDialog(act, it) }
         }
     }
 }
@@ -191,6 +192,7 @@ fun Dashboard(act: MainActivity, landscape: Boolean, openCar: () -> Unit = {}, o
                 "agenda" -> AgendaCard(act, agenda)
                 "car" -> CarSummaryCard(act, openCar)
                 "parking" -> ParkingCard(act)
+                "leave" -> LeaveCard(act)
             }
         }
     }
@@ -1082,7 +1084,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.34", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.35", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
@@ -1349,6 +1351,10 @@ fun AgendaDialog(act: MainActivity, close: () -> Unit) {
                                 color = if (live) Green else TextDim, fontSize = 13.sp)
                             Text(e.title, color = if (past) TextDim else TextMain, fontSize = 17.sp)
                             if (e.location.isNotBlank()) Text(e.location, color = TextDim, fontSize = 14.sp)
+                        }
+                        if (e.location.isNotBlank() && !past && !e.allDay && e.begin > System.currentTimeMillis()) {
+                            RoundBtn(42.dp, CardBg2, { close(); act.leaveDraft = LeaveDraft(e.location, e.begin) }) { Text("⏰", fontSize = 18.sp) }
+                            Spacer(Modifier.width(6.dp))
                         }
                         if (e.location.isNotBlank() && !past) RoundBtn(42.dp, CardBg2, { close(); act.navigateTo(e.location, act.prefs.navApp) }) {
                             Icon(Icons.Filled.LocationOn, null, tint = Color(0xFF33CCFF), modifier = Modifier.size(22.dp))
