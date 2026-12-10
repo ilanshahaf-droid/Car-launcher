@@ -233,6 +233,8 @@ fun Context.openPalGate() {
 }
 
 fun Context.openBluetoothSettings() {
+    // Ilan's own Bluetooth app ("הבלוטות' שלי"); the phone's Bluetooth settings if it isn't installed
+    if (openApp("com.ilan.btmanager")) return
     runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         .onFailure { runCatching { startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
 }
