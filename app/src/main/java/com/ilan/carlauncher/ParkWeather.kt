@@ -162,7 +162,7 @@ object Weather {
             }.getOrNull()
             main.post {
                 alert = msg
-                if (msg != null) Speaker.sayAuto(ctx, "שים לב: $msg", evenWithMusic = true)
+                if (msg != null) Speaker.sayAuto(ctx, "שים לב: $msg")
             }
         }.start()
     }

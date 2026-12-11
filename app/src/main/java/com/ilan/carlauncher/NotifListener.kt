@@ -195,6 +195,8 @@ class NotifListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        // a call starts ringing (regular or WhatsApp) – cut any reading at once
+        if (sbn.notification.category == Notification.CATEGORY_CALL) Speaker.stop()
         handle(sbn, announce = true)
     }
 

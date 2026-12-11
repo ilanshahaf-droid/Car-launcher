@@ -137,20 +137,28 @@ object Speaker {
     fun inCall(ctx: Context): Boolean {
         val am = ctx.getSystemService(android.media.AudioManager::class.java) ?: return false
         return am.mode == android.media.AudioManager.MODE_IN_CALL || am.mode == android.media.AudioManager.MODE_IN_COMMUNICATION ||
-            am.mode == android.media.AudioManager.MODE_RINGTONE
+            am.mode == android.media.AudioManager.MODE_RINGTONE || am.mode == android.media.AudioManager.MODE_CALL_SCREENING ||
+            callNotificationShown()
     }
+
+    /** A regular or WhatsApp (or any VoIP) call shows a "call" notification while ringing / talking. */
+    private fun callNotificationShown(): Boolean = try {
+        NotifListener.instance?.activeNotifications?.any {
+            it.notification.category == android.app.Notification.CATEGORY_CALL ||
+                (it.packageName in setOf("com.samsung.android.incallui", "com.android.incallui", "com.google.android.dialer", "com.android.server.telecom"))
+        } == true
+    } catch (_: Exception) { false }
 
     /** Music, a podcast or the radio is playing. */
     fun musicOn(ctx: Context): Boolean =
         musicPlaying() || Radio.playing || (ctx.getSystemService(android.media.AudioManager::class.java)?.isMusicActive == true && !speaking)
 
     /**
-     * Automatic announcements (new messages, mail...): never during a phone call or while music plays.
-     * [evenWithMusic] is for short safety notes (weather, gate) – still never during a call.
+     * Automatic announcements (messages, mail, weather, gates): never during a call (regular or WhatsApp)
+     * and never while music / podcast / radio plays.
      */
-    fun sayAuto(ctx: Context, text: String, evenWithMusic: Boolean = false) {
-        if (inCall(ctx)) return
-        if (!evenWithMusic && musicOn(ctx)) return
+    fun sayAuto(ctx: Context, text: String) {
+        if (inCall(ctx) || musicOn(ctx)) return
         say(ctx, text)
     }
 
