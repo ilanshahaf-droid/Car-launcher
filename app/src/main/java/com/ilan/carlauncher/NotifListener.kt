@@ -221,7 +221,7 @@ class NotifListener : NotificationListenerService() {
         if (prev != null && prev.text == m.text && prev.lines == m.lines) return
         _messages.value = (listOf(m) + old.filterNot { it.key == m.key }).sortedByDescending { it.time }.take(40)
         if (announce && prev == null && MainActivity.visible && Prefs(this).readAloud && !musicPlaying()) {
-            Speaker.say(this, "מייל חדש מ$sender. $subject")
+            Speaker.sayAuto(this, "מייל חדש מ$sender. $subject")
         }
     }
 
@@ -275,7 +275,7 @@ class NotifListener : NotificationListenerService() {
 
         if (announce && MainActivity.visible && Prefs(this).readAloud && !musicPlaying()) {
             val newLine = if (isGroup) "$sender בקבוצה $chat" else chat
-            Speaker.say(this, "הודעה מ$newLine. $text")
+            Speaker.sayAuto(this, "הודעה מ$newLine. $text")
         }
     }
 }

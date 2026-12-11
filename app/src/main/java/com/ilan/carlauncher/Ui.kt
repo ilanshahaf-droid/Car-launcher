@@ -122,6 +122,16 @@ fun CarApp(act: MainActivity) {
             ReplyDialog(act)
             act.cropBitmap?.let { IconCropDialog(act, it) }
             act.leaveDraft?.let { LeavePlannerDialog(act, it) }
+            // while reading aloud: a tap anywhere on the screen stops it
+            if (Speaker.speaking) Box(Modifier.fillMaxSize()
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { Speaker.stop() },
+                contentAlignment = Alignment.TopCenter) {
+                Row(Modifier.padding(top = 70.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xE6111827))
+                    .padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("🔊", fontSize = 20.sp); Spacer(Modifier.width(8.dp))
+                    Text("מקריא… הקש במסך כדי להפסיק", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
     }
 }
@@ -1084,7 +1094,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.35.1", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.36", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

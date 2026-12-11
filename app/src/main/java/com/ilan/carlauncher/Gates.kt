@@ -118,7 +118,7 @@ class GateWatchService : Service(), LocationListener {
     }
 
     private fun fire(g: Gate) {
-        Speaker.say(this, "מתקרב לשער ${g.name}")
+        Speaker.sayAuto(this, "מתקרב לשער ${g.name}", evenWithMusic = true)
         val intent = packageManager.getLaunchIntentForPackage("com.bluegate.app")?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (intent != null && Settings.canDrawOverlays(this) && runCatching { startActivity(intent) }.isSuccess) return
         // Fallback: heads-up notification that opens PalGate

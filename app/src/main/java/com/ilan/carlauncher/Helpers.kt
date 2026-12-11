@@ -126,13 +126,45 @@ object Speaker {
     private var tts: TextToSpeech? = null
     private var ready = false
     private val pending = mutableListOf<String>()
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
+    /** true while something is being read aloud (the screen shows "tap to stop") */
+    var speaking by androidx.compose.runtime.mutableStateOf(false)
+
+    /** A phone call (ringing, in a call or a VoIP call) is going on. */
+    fun inCall(ctx: Context): Boolean {
+        val am = ctx.getSystemService(android.media.AudioManager::class.java) ?: return false
+        return am.mode == android.media.AudioManager.MODE_IN_CALL || am.mode == android.media.AudioManager.MODE_IN_COMMUNICATION ||
+            am.mode == android.media.AudioManager.MODE_RINGTONE
+    }
+
+    /** Music, a podcast or the radio is playing. */
+    fun musicOn(ctx: Context): Boolean =
+        musicPlaying() || Radio.playing || (ctx.getSystemService(android.media.AudioManager::class.java)?.isMusicActive == true && !speaking)
+
+    /**
+     * Automatic announcements (new messages, mail...): never during a phone call or while music plays.
+     * [evenWithMusic] is for short safety notes (weather, gate) – still never during a call.
+     */
+    fun sayAuto(ctx: Context, text: String, evenWithMusic: Boolean = false) {
+        if (inCall(ctx)) return
+        if (!evenWithMusic && musicOn(ctx)) return
+        say(ctx, text)
+    }
+
+    /** Reads now – used when you press 🔊 yourself. */
     fun say(ctx: Context, text: String) {
         if (tts == null) {
             tts = TextToSpeech(ctx.applicationContext) { status ->
                 ready = status == TextToSpeech.SUCCESS
                 if (ready) {
                     tts?.language = Locale("he", "IL")
+                    tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                        override fun onStart(id: String?) { main.post { speaking = true } }
+                        override fun onDone(id: String?) { main.post { speaking = tts?.isSpeaking == true } }
+                        @Deprecated("Deprecated in Java") override fun onError(id: String?) { main.post { speaking = tts?.isSpeaking == true } }
+                        override fun onStop(id: String?, interrupted: Boolean) { main.post { speaking = false } }
+                    })
                     pending.forEach { speakNow(it) }
                 }
                 pending.clear()
@@ -142,10 +174,11 @@ object Speaker {
     }
 
     private fun speakNow(t: String) {
-        tts?.speak(t, TextToSpeech.QUEUE_ADD, null, t.hashCode().toString())
+        speaking = true
+        tts?.speak(t, TextToSpeech.QUEUE_ADD, null, t.hashCode().toString() + System.nanoTime())
     }
 
-    fun stop() = tts?.stop()
+    fun stop() { tts?.stop(); pending.clear(); speaking = false }
 }
 
 data class AgendaItem(val title: String, val begin: Long, val end: Long, val allDay: Boolean, val location: String)
