@@ -84,6 +84,13 @@ class NotifListener : NotificationListenerService() {
         fun play() = controller?.transportControls?.play()
 
         @Volatile private var instance: NotifListener? = null
+        /** Is a call (regular or WhatsApp/VoIP) ringing or going on right now? */
+        fun callShown(): Boolean = try {
+            instance?.activeNotifications?.any {
+                it.notification.category == Notification.CATEGORY_CALL ||
+                    it.packageName in setOf("com.samsung.android.incallui", "com.android.incallui", "com.android.server.telecom")
+            } == true
+        } catch (_: Exception) { false }
 
         /**
          * Start playback in an app without opening it: through its media session if it has one,

@@ -141,13 +141,7 @@ object Speaker {
             callNotificationShown()
     }
 
-    /** A regular or WhatsApp (or any VoIP) call shows a "call" notification while ringing / talking. */
-    private fun callNotificationShown(): Boolean = try {
-        NotifListener.instance?.activeNotifications?.any {
-            it.notification.category == android.app.Notification.CATEGORY_CALL ||
-                (it.packageName in setOf("com.samsung.android.incallui", "com.android.incallui", "com.google.android.dialer", "com.android.server.telecom"))
-        } == true
-    } catch (_: Exception) { false }
+    private fun callNotificationShown(): Boolean = NotifListener.callShown()
 
     /** Music, a podcast or the radio is playing. */
     fun musicOn(ctx: Context): Boolean =
