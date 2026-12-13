@@ -57,6 +57,8 @@ data class LeavePlan(
     val id: Long, val destName: String, val lat: Double, val lon: Double, val arriveAt: Long,
     val fromLat: Double, val fromLon: Double, val fromName: String,
     val travelMin: Int, val bufferMin: Int, val remind: Boolean, val remindBefore: Int, val calcAt: Long,
+    /** "google" = Google predicted traffic, "est" = open route service + rush-hour allowance */
+    val source: String = "est",
 ) {
     val departAt get() = arriveAt - (travelMin + bufferMin) * 60_000L
 }
@@ -77,7 +79,7 @@ object Leave {
                 val o = a.getJSONObject(i)
                 LeavePlan(o.getLong("id"), o.getString("dest"), o.getDouble("lat"), o.getDouble("lon"), o.getLong("arrive"),
                     o.optDouble("flat", 0.0), o.optDouble("flon", 0.0), o.optString("from"),
-                    o.optInt("travel"), o.optInt("buffer", 10), o.optBoolean("remind", true), o.optInt("before", 5), o.optLong("calc"))
+                    o.optInt("travel"), o.optInt("buffer", 10), o.optBoolean("remind", true), o.optInt("before", 5), o.optLong("calc"), o.optString("src", "est"))
             }
         }.getOrDefault(emptyList()).filter { it.arriveAt > now - 30 * 60_000L }.sortedBy { it.arriveAt }
     }
@@ -87,7 +89,7 @@ object Leave {
         plans.forEach { p ->
             a.put(JSONObject().put("id", p.id).put("dest", p.destName).put("lat", p.lat).put("lon", p.lon).put("arrive", p.arriveAt)
                 .put("flat", p.fromLat).put("flon", p.fromLon).put("from", p.fromName).put("travel", p.travelMin)
-                .put("buffer", p.bufferMin).put("remind", p.remind).put("before", p.remindBefore).put("calc", p.calcAt))
+                .put("buffer", p.bufferMin).put("remind", p.remind).put("before", p.remindBefore).put("calc", p.calcAt).put("src", p.source))
         }
         sp(ctx).edit().putString("plans", a.toString()).apply()
     }
@@ -136,6 +138,66 @@ object Leave {
         val r = j.getJSONArray("routes").getJSONObject(0)
         (r.getDouble("duration") / 60.0).roundToInt() to r.getDouble("distance") / 1000.0
     }.getOrNull()
+
+    // ---- Google predicted traffic (Routes API) ----
+    /** Drive minutes when leaving at [departAt] with Google's predicted traffic; or an error text. Blocking. */
+    fun googleBlocking(key: String, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double, departAt: Long): Pair<Int?, String?> = try {
+        val dep = maxOf(departAt, System.currentTimeMillis() + 60_000L)
+        val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(Date(dep))
+        fun pt(a: Double, b: Double) = JSONObject().put("location", JSONObject().put("latLng", JSONObject().put("latitude", a).put("longitude", b)))
+        val body = JSONObject().put("origin", pt(fromLat, fromLon)).put("destination", pt(toLat, toLon))
+            .put("travelMode", "DRIVE").put("routingPreference", "TRAFFIC_AWARE_OPTIMAL")
+            .put("departureTime", iso).put("trafficModel", "BEST_GUESS").toString()
+        val c = URL("https://routes.googleapis.com/directions/v2:computeRoutes").openConnection() as HttpURLConnection
+        c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 10000; c.readTimeout = 10000
+        c.setRequestProperty("Content-Type", "application/json")
+        c.setRequestProperty("X-Goog-Api-Key", key)
+        c.setRequestProperty("X-Goog-FieldMask", "routes.duration,routes.distanceMeters")
+        c.outputStream.use { it.write(body.toByteArray()) }
+        if (c.responseCode != 200) {
+            val err = runCatching { JSONObject(c.errorStream.bufferedReader().readText()).getJSONObject("error").getString("message") }.getOrNull()
+            null to ("גוגל: " + (err ?: "שגיאה ${c.responseCode}"))
+        } else {
+            val r = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).getJSONArray("routes").getJSONObject(0)
+            (r.getString("duration").removeSuffix("s").toDouble() / 60.0).roundToInt().coerceAtLeast(1) to null
+        }
+    } catch (e: Exception) { null to "גוגל: אין חיבור" }
+
+    data class Estimate(val minutes: Int?, val source: String, val note: String?)
+
+    /** Drive time to arrive by [arrive]: Google predicted traffic when on (two passes to land on the real departure), else the open estimate. */
+    fun estimateBlocking(ctx: Context, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double, arrive: Long): Estimate {
+        val osrm = routeBlocking(fromLat, fromLon, toLat, toLon)?.first
+        val base = osrm?.let { (it * trafficFactor(arrive - it * 60_000L)).roundToInt().coerceAtLeast(1) }
+        val p = Prefs(ctx)
+        var note: String? = null
+        if (p.leaveGoogle) {
+            if (p.googleKey.isBlank()) note = "הערכת גוגל לא פעילה – חסר מפתח בהגדרות"
+            else {
+                val g1 = googleBlocking(p.googleKey, fromLat, fromLon, toLat, toLon, arrive - (base ?: 20) * 60_000L)
+                if (g1.first != null) {
+                    val g2 = googleBlocking(p.googleKey, fromLat, fromLon, toLat, toLon, arrive - g1.first!! * 60_000L)
+                    return Estimate(g2.first ?: g1.first, "google", null)
+                }
+                note = g1.second
+            }
+        }
+        return Estimate(base, "est", note)
+    }
+
+    /** Drive time if leaving right now (for the reminder). */
+    fun nowBlocking(ctx: Context, p: LeavePlan): Int? {
+        val pr = Prefs(ctx)
+        if (pr.leaveGoogle && pr.googleKey.isNotBlank())
+            googleBlocking(pr.googleKey, p.fromLat, p.fromLon, p.lat, p.lon, System.currentTimeMillis()).first?.let { return it }
+        return routeBlocking(p.fromLat, p.fromLon, p.lat, p.lon)?.first?.let { (it * trafficFactor(System.currentTimeMillis())).roundToInt() }
+    }
+
+    /** Opens the destination in Waze (not navigating) – there you can pick "תכנון נסיעה" and Waze gives its own estimate. */
+    fun wazePlanIntent(p: LeavePlan): Intent =
+        Intent(Intent.ACTION_VIEW, Uri.parse("https://waze.com/ul?ll=${p.lat},${p.lon}")).setPackage("com.waze").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun showWaze(ctx: Context) = Prefs(ctx).leaveWaze && ctx.installed("com.waze")
 
     // ---- reminders ----
     private fun alarmIntent(ctx: Context, id: Long, action: String = "fire") =
@@ -209,8 +271,7 @@ class LeaveAlarmReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread {
             runCatching {
-                val r = if (p.fromLat != 0.0) Leave.routeBlocking(p.fromLat, p.fromLon, p.lat, p.lon) else null
-                val now = r?.first?.let { (it * Leave.trafficFactor(System.currentTimeMillis())).roundToInt() }
+                val now = if (p.fromLat != 0.0) Leave.nowBlocking(app, p) else null
                 Leave.notify(app, p, now)
             }
             pending.finish()
@@ -248,10 +309,14 @@ fun LeaveCard(act: MainActivity) {
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(p.destName, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${dayWord(p.arriveAt)}הגעה ${hm.format(Date(p.arriveAt))} · נסיעה ~${p.travelMin} דק׳", color = TextDim, fontSize = 13.sp)
+                    Text("${dayWord(p.arriveAt)}הגעה ${hm.format(Date(p.arriveAt))} · נסיעה ~${p.travelMin} דק׳" + if (p.source == "google") " (גוגל)" else "",
+                        color = TextDim, fontSize = 13.sp)
                     Text(if (late) "היה צריך לצאת ב-${hm.format(Date(p.departAt))}" else
                         "צא ב-${hm.format(Date(p.departAt))}" + if (mins < 180) " (בעוד ${fmtMins(mins)})" else "",
                         color = if (late) Red else if (mins <= 15) Orange else Green, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+                if (Leave.showWaze(act)) RoundBtn(42.dp, CardBg, { runCatching { act.startActivity(Leave.wazePlanIntent(p)) } }) {
+                    Text("W", color = Color(0xFF33CCFF), fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
                 RoundBtn(42.dp, CardBg, { act.startActivity(Leave.navIntent(act, p)) }) {
                     Icon(Icons.Filled.LocationOn, "נווט", tint = Color(0xFF33CCFF), modifier = Modifier.size(22.dp))
@@ -300,6 +365,7 @@ fun LeavePlannerDialog(act: MainActivity, draft: LeaveDraft) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<LeavePlan?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
 
     fun arriveAt(): Long = Calendar.getInstance().apply {
         timeInMillis = startOfDay(System.currentTimeMillis()); add(Calendar.DAY_OF_YEAR, dayOffset)
@@ -307,19 +373,23 @@ fun LeavePlannerDialog(act: MainActivity, draft: LeaveDraft) {
     }.timeInMillis
 
     fun calculate() {
-        error = null; result = null; busy = true
+        error = null; result = null; note = null; busy = true
         val arrive = arriveAt()
         val name = dest?.name ?: destText.trim()
         fun withDest(lat: Double, lon: Double) {
             currentLocation(ctx) { here ->
                 if (here == null) { busy = false; error = "לא התקבל מיקום נוכחי – בדוק שה-GPS דולק"; return@currentLocation }
-                Leave.route(here.latitude, here.longitude, lat, lon) { min, _ ->
-                    busy = false
-                    if (min == null) { error = "לא הצלחתי לחשב מסלול – בדוק את החיבור לאינטרנט"; return@route }
-                    val travel = (min * Leave.trafficFactor(arrive - min * 60_000L)).roundToInt().coerceAtLeast(1)
-                    result = LeavePlan(System.currentTimeMillis(), name, lat, lon, arrive, here.latitude, here.longitude, "מיקום נוכחי",
-                        travel, buffer, remind, before, System.currentTimeMillis())
-                }
+                val main = Handler(Looper.getMainLooper())
+                Thread {
+                    val e = Leave.estimateBlocking(ctx, here.latitude, here.longitude, lat, lon, arrive)
+                    main.post {
+                        busy = false; note = e.note
+                        val travel = e.minutes
+                        if (travel == null) { error = "לא הצלחתי לחשב מסלול – בדוק את החיבור לאינטרנט"; return@post }
+                        result = LeavePlan(System.currentTimeMillis(), name, lat, lon, arrive, here.latitude, here.longitude, "מיקום נוכחי",
+                            travel, buffer, remind, before, System.currentTimeMillis(), e.source)
+                    }
+                }.start()
             }
         }
         val d = dest
@@ -380,10 +450,15 @@ fun LeavePlannerDialog(act: MainActivity, draft: LeaveDraft) {
                     modifier = Modifier.fillMaxWidth()) { Text("חשב מתי לצאת") }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = Red, fontSize = 14.sp) }
+                note?.let { Text(it, color = Orange, fontSize = 13.sp) }
                 result?.let { r ->
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CardBg2).padding(12.dp)) {
                         Text("צא ב-${hm.format(Date(r.departAt))}", color = Green, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        Text("נסיעה משוערת ~${r.travelMin} דק׳ (כולל תוספת לעומס) + ${r.bufferMin} דק׳ מרווח", color = TextDim, fontSize = 13.sp)
+                        Text(if (r.source == "google") "נסיעה צפויה לפי גוגל (עם התנועה הצפויה) ~${r.travelMin} דק׳ + ${r.bufferMin} דק׳ מרווח"
+                            else "נסיעה משוערת ~${r.travelMin} דק׳ (כולל תוספת לעומס) + ${r.bufferMin} דק׳ מרווח", color = TextDim, fontSize = 13.sp)
+                        if (Leave.showWaze(ctx)) TextButton(onClick = { runCatching { ctx.startActivity(Leave.wazePlanIntent(r)) } }) {
+                            Text("🚗 בדוק ותכנן בוויז", color = Accent, fontSize = 14.sp)
+                        }
                         if (r.departAt < System.currentTimeMillis()) Text("כדאי לצאת כבר עכשיו!", color = Red, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         else if (r.remind) Text("תזכורת תישלח ב-${hm.format(Date(r.departAt - r.remindBefore * 60_000L))}", color = TextDim, fontSize = 13.sp)
                     }

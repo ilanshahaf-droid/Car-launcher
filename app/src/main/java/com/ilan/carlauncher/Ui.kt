@@ -1088,13 +1088,31 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
 
         GatesCard(act)
 
+        CarCard(title = "מתי לצאת") {
+            var g by remember { mutableStateOf(p.leaveGoogle) }
+            var w by remember { mutableStateOf(p.leaveWaze) }
+            var key by remember { mutableStateOf(p.googleKey) }
+            ToggleRow("הערכה מגוגל לפי התנועה הצפויה", g) { g = it; p.leaveGoogle = it }
+            if (g) {
+                OutlinedTextField(key, { key = it; p.googleKey = it }, label = { Text("מפתח Google (Routes API)") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth())
+                Text(if (key.isBlank()) "בלי מפתח – ההערכה הפנימית (מסלול + תוספת לשעות עומס)" else "✓ מפתח שמור",
+                    color = if (key.isBlank()) Orange else Green, fontSize = 13.sp)
+                Text("איך משיגים מפתח ↗", color = Accent, fontSize = 14.sp, modifier = Modifier.padding(vertical = 4.dp).clickable {
+                    runCatching { act.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://console.cloud.google.com/apis/library/routes.googleapis.com"))) }
+                })
+            }
+            ToggleRow("כפתור \"תכנן בוויז\" (ההערכה של וויז, בתוך וויז)", w) { w = it; p.leaveWaze = it }
+            if (!g) Text("ללא גוגל: זמן היציאה והתזכורת לפי ההערכה הפנימית", color = TextDim, fontSize = 13.sp)
+        }
+
         CarCard(title = "כללי") {
-            ToggleRow("הקרא הודעות חדשות בקול (לא בזמן שמתנגנת מוזיקה)", readAloud) { readAloud = it; p.readAloud = it }
+            ToggleRow("הקרא הודעות חדשות בקול (לא בזמן שיחה או מוזיקה)", readAloud) { readAloud = it; p.readAloud = it }
             var wx by remember { mutableStateOf(Weather.enabled(act)) }
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.36.1", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.37", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

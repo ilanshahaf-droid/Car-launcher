@@ -63,6 +63,17 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("closeOnDisconnect", true)
         set(v) = sp.edit().putBoolean("closeOnDisconnect", v).apply()
 
+    /** "מתי לצאת": estimate with Google's predicted traffic (needs [googleKey]) and/or show a "plan in Waze" button. */
+    var leaveGoogle: Boolean
+        get() = sp.getBoolean("leaveGoogle", true)
+        set(v) = sp.edit().putBoolean("leaveGoogle", v).apply()
+    var leaveWaze: Boolean
+        get() = sp.getBoolean("leaveWaze", true)
+        set(v) = sp.edit().putBoolean("leaveWaze", v).apply()
+    var googleKey: String
+        get() = sp.getString("googleKey", "") ?: ""
+        set(v) = sp.edit().putString("googleKey", v.trim()).apply()
+
     var readAloud: Boolean
         get() = sp.getBoolean("readAloud", false)
         set(v) = sp.edit().putBoolean("readAloud", v).apply()
