@@ -439,28 +439,36 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         // tap the hours → number pad; after 2 digits (or 3–9) the minutes are selected; after 2 digits the pad closes
                         val minFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                        // right after a field gets focus, the tap itself moves the cursor – keep everything selected so typing replaces it
+                        var selH by remember { mutableStateOf(false) }
+                        var selM by remember { mutableStateOf(false) }
                         val focus = androidx.compose.ui.platform.LocalFocusManager.current
                         val num = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword)
                         val big = androidx.compose.ui.text.TextStyle(fontSize = 34.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = TextMain)
                         fun all(v: androidx.compose.ui.text.input.TextFieldValue) = v.copy(selection = androidx.compose.ui.text.TextRange(0, v.text.length))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(hh, { v ->
-                                val t = v.text.filter { it.isDigit() }.takeLast(2)
+                                // a tap only moves the cursor/selection – no typing, so don't jump to the minutes
+                                if (v.text == hh.text) { hh = if (selH) all(hh) else v; selH = false; return@OutlinedTextField }
+                                selH = false
+                                val t = v.text.filter { it.isDigit() }.let { d -> if (d.length > 2) d.takeLast(1) else d }   // typing over a full field starts it again
                                 hh = v.copy(text = t, selection = androidx.compose.ui.text.TextRange(t.length)); result = null
                                 if (t.length == 2 || (t.length == 1 && t[0] > '2')) {
                                     if (t.length == 1) hh = hh.copy(text = "0$t", selection = androidx.compose.ui.text.TextRange(2))
-                                    mm = all(mm); minFocus.requestFocus()
+                                    mm = all(mm); selM = false; minFocus.requestFocus()
                                 }
                             }, textStyle = big, singleLine = true, keyboardOptions = num,
-                                modifier = Modifier.width(92.dp).onFocusChanged { if (it.isFocused) hh = all(hh) })
+                                modifier = Modifier.width(92.dp).onFocusChanged { if (it.isFocused) { hh = all(hh); selH = true } })
                             Text(" : ", color = TextMain, fontSize = 34.sp)
                             OutlinedTextField(mm, { v ->
-                                val t = v.text.filter { it.isDigit() }.takeLast(2)
+                                if (v.text == mm.text) { mm = if (selM) all(mm) else v; selM = false; return@OutlinedTextField }
+                                selM = false
+                                val t = v.text.filter { it.isDigit() }.let { d -> if (d.length > 2) d.takeLast(1) else d }   // typing over a full field starts it again
                                 mm = v.copy(text = t, selection = androidx.compose.ui.text.TextRange(t.length)); result = null
                                 if (t.length == 2) focus.clearFocus()
                             }, textStyle = big, singleLine = true, keyboardOptions = num,
                                 modifier = Modifier.width(92.dp).focusRequester(minFocus).onFocusChanged {
-                                    if (it.isFocused) mm = all(mm)
+                                    if (it.isFocused) { mm = all(mm); selM = true }
                                     else if (mm.text.length == 1) mm = mm.copy(text = "0" + mm.text)
                                 })
                         }
