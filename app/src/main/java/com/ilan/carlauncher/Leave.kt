@@ -26,6 +26,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -365,7 +367,8 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
         if (draft.arriveAt == 0L) { set(Calendar.MINUTE, (get(Calendar.MINUTE) / 15) * 15) }
     }
     var dayOffset by remember { mutableIntStateOf(((startOfDay(initial.timeInMillis) - startOfDay(System.currentTimeMillis())) / 86_400_000L).toInt().coerceIn(0, 6)) }
-    val time = rememberTimePickerState(initial.get(Calendar.HOUR_OF_DAY), initial.get(Calendar.MINUTE), is24Hour = true)
+    var hh by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("%02d".format(initial.get(Calendar.HOUR_OF_DAY)))) }
+    var mm by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("%02d".format(initial.get(Calendar.MINUTE)))) }
     var buffer by remember { mutableIntStateOf(10) }
     var remind by remember { mutableStateOf(true) }
     var before by remember { mutableIntStateOf(5) }
@@ -376,7 +379,7 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
 
     fun arriveAt(): Long = Calendar.getInstance().apply {
         timeInMillis = startOfDay(System.currentTimeMillis()); add(Calendar.DAY_OF_YEAR, dayOffset)
-        set(Calendar.HOUR_OF_DAY, time.hour); set(Calendar.MINUTE, time.minute)
+        set(Calendar.HOUR_OF_DAY, (hh.text.toIntOrNull() ?: 0).coerceIn(0, 23)); set(Calendar.MINUTE, (mm.text.toIntOrNull() ?: 0).coerceIn(0, 59))
     }.timeInMillis
 
     fun calculate() {
@@ -433,7 +436,35 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
                     }
                 }
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TimeInput(time) }
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        // tap the hours → number pad; after 2 digits (or 3–9) the minutes are selected; after 2 digits the pad closes
+                        val minFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+                        val num = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword)
+                        val big = androidx.compose.ui.text.TextStyle(fontSize = 34.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = TextMain)
+                        fun all(v: androidx.compose.ui.text.input.TextFieldValue) = v.copy(selection = androidx.compose.ui.text.TextRange(0, v.text.length))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(hh, { v ->
+                                val t = v.text.filter { it.isDigit() }.takeLast(2)
+                                hh = v.copy(text = t, selection = androidx.compose.ui.text.TextRange(t.length)); result = null
+                                if (t.length == 2 || (t.length == 1 && t[0] > '2')) {
+                                    if (t.length == 1) hh = hh.copy(text = "0$t", selection = androidx.compose.ui.text.TextRange(2))
+                                    mm = all(mm); minFocus.requestFocus()
+                                }
+                            }, textStyle = big, singleLine = true, keyboardOptions = num,
+                                modifier = Modifier.width(92.dp).onFocusChanged { if (it.isFocused) hh = all(hh) })
+                            Text(" : ", color = TextMain, fontSize = 34.sp)
+                            OutlinedTextField(mm, { v ->
+                                val t = v.text.filter { it.isDigit() }.takeLast(2)
+                                mm = v.copy(text = t, selection = androidx.compose.ui.text.TextRange(t.length)); result = null
+                                if (t.length == 2) focus.clearFocus()
+                            }, textStyle = big, singleLine = true, keyboardOptions = num,
+                                modifier = Modifier.width(92.dp).focusRequester(minFocus).onFocusChanged {
+                                    if (it.isFocused) mm = all(mm)
+                                    else if (mm.text.length == 1) mm = mm.copy(text = "0" + mm.text)
+                                })
+                        }
+                    }
                 }
 
                 Text("מרווח ביטחון", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
