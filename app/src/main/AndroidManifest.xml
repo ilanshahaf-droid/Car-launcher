@@ -59,6 +59,13 @@
         </service>
 
         <receiver android:name=".ExitReceiver" android:exported="false" />
+        <receiver android:name=".LeaveWidget" android:exported="true" android:label="מתי לצאת">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/leave_widget" />
+        </receiver>
+        <activity android:name=".LeaveQuickActivity" android:exported="false" android:excludeFromRecents="true"
+            android:taskAffinity=".leave" android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:windowSoftInputMode="adjustResize" />
         <receiver android:name=".LeaveAlarmReceiver" android:exported="false" />
         <receiver android:name=".LeaveBootReceiver" android:exported="true">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>

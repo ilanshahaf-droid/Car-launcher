@@ -1,1 +1,2 @@
-<resources><string name="app_name">מצב נהיגה</string></resources>
+<resources><string name="app_name">מצב נהיגה</string>    <string name="leave_widget_desc">תכנון יציאה מהיר</string>
+</resources>

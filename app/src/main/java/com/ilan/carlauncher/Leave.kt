@@ -5,6 +5,7 @@ import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import androidx.activity.compose.setContent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -341,14 +342,20 @@ private data class Dest(val name: String, val lat: Double = 0.0, val lon: Double
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LeavePlannerDialog(act: MainActivity, draft: LeaveDraft) {
+fun LeavePlannerDialog(act: MainActivity, draft: LeaveDraft) = LeavePlannerDialog(draft) { act.leaveDraft = null }
+
+/** The planner window – also shown on its own from the home-screen widget ([LeaveQuickActivity]). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
     val ctx = LocalContext.current
-    val close = { act.leaveDraft = null }
+    val close = onClose
+    val prefs = remember { Prefs(ctx) }
     // destinations: saved places + home / work addresses
     val dests = remember {
         CarStore.places.map { Dest(it.name, it.lat, it.lon) } +
-            listOfNotNull(act.prefs.homeAddress.takeIf { it.isNotBlank() }?.let { Dest("הבית", address = it) },
-                act.prefs.workAddress.takeIf { it.isNotBlank() }?.let { Dest("העבודה", address = it) })
+            listOfNotNull(prefs.homeAddress.takeIf { it.isNotBlank() }?.let { Dest("הבית", address = it) },
+                prefs.workAddress.takeIf { it.isNotBlank() }?.let { Dest("העבודה", address = it) })
     }
     var dest by remember { mutableStateOf<Dest?>(null) }
     var destText by remember { mutableStateOf(draft.destText) }
@@ -466,8 +473,41 @@ fun LeavePlannerDialog(act: MainActivity, draft: LeaveDraft) {
             }
         },
         confirmButton = {
-            Button(enabled = result != null && !busy, onClick = { result?.let { Leave.put(act, it) }; close() }) { Text("שמור") }
+            Button(enabled = result != null && !busy, onClick = { result?.let { Leave.put(ctx, it) }; close() }) { Text("שמור") }
         },
         dismissButton = { TextButton(onClick = close, enabled = !busy) { Text("ביטול") } },
     )
+}
+
+
+// ---------------- home-screen widget: one button that opens the planner as a small window ----------------
+
+/** The planner on its own, over the home screen (transparent activity, no need to open driving mode). */
+class LeaveQuickActivity : androidx.activity.ComponentActivity() {
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        Look.load(this); Leave.load(this); CarStore.load(this)
+        setContent {
+            val scheme = if (Look.palette.light) lightColorScheme(primary = Accent, background = Bg, surface = CardBg)
+                else darkColorScheme(primary = Accent, background = Bg, surface = CardBg)
+            MaterialTheme(colorScheme = scheme) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    LeavePlannerDialog(LeaveDraft()) { finish() }
+                }
+            }
+        }
+    }
+}
+
+class LeaveWidget : android.appwidget.AppWidgetProvider() {
+    override fun onUpdate(ctx: Context, mgr: android.appwidget.AppWidgetManager, ids: IntArray) {
+        val pi = PendingIntent.getActivity(ctx, 7001,
+            Intent(ctx, LeaveQuickActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        ids.forEach { id ->
+            val v = android.widget.RemoteViews(ctx.packageName, R.layout.widget_leave)
+            v.setOnClickPendingIntent(R.id.leave_btn, pi)
+            mgr.updateAppWidget(id, v)
+        }
+    }
 }
