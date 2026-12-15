@@ -99,12 +99,12 @@ object Leave {
 
     fun put(ctx: Context, p: LeavePlan) {
         plans = (plans.filterNot { it.id == p.id } + p).sortedBy { it.arriveAt }
-        persist(ctx); schedule(ctx, p)
+        persist(ctx); schedule(ctx, p); LeaveWidget.refresh(ctx)
     }
 
     fun remove(ctx: Context, id: Long) {
         plans = plans.filterNot { it.id == id }
-        persist(ctx); cancel(ctx, id)
+        persist(ctx); cancel(ctx, id); LeaveWidget.refresh(ctx)
         runCatching { ctx.getSystemService(NotificationManager::class.java).cancel(noteId(id)) }
     }
 
@@ -285,7 +285,7 @@ class LeaveAlarmReceiver : BroadcastReceiver() {
 /** Alarms are cleared on reboot – set them again. */
 class LeaveBootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) Leave.rescheduleAll(ctx.applicationContext)
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) { Leave.rescheduleAll(ctx.applicationContext); LeaveWidget.refresh(ctx.applicationContext) }
     }
 }
 
@@ -539,13 +539,54 @@ class LeaveQuickActivity : androidx.activity.ComponentActivity() {
 }
 
 class LeaveWidget : android.appwidget.AppWidgetProvider() {
+    companion object {
+        const val REFRESH = "com.ilan.carlauncher.LEAVE_WIDGET_REFRESH"
+        /** Redraws every "מתי לצאת" widget: the next planned trip (day + leaving time), or the clock when there is none. */
+        fun refresh(ctx: Context) {
+            val app = ctx.applicationContext
+            val mgr = android.appwidget.AppWidgetManager.getInstance(app)
+            val ids = mgr.getAppWidgetIds(android.content.ComponentName(app, LeaveWidget::class.java))
+            if (ids.isNotEmpty()) LeaveWidget().onUpdate(app, mgr, ids)
+        }
+    }
+
+    override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action == REFRESH) refresh(ctx) else super.onReceive(ctx, intent)
+    }
+
     override fun onUpdate(ctx: Context, mgr: android.appwidget.AppWidgetManager, ids: IntArray) {
+        Leave.load(ctx)
+        val now = System.currentTimeMillis()
+        val next = Leave.plans.filter { it.arriveAt > now }.minByOrNull { it.departAt }
+        val dayTxt = next?.let { p ->
+            when (((startOfDay(p.departAt) - startOfDay(now)) / 86_400_000L).toInt()) {
+                0 -> "היום"; 1 -> "מחר"
+                else -> SimpleDateFormat("EEE d.M", Locale("he", "IL")).format(Date(p.departAt))
+            }
+        }
+        // redraw again when the trip is over, and at midnight ("מחר" → "היום")
+        runCatching {
+            val am = ctx.getSystemService(AlarmManager::class.java)
+            val pi = PendingIntent.getBroadcast(ctx, 7002, Intent(ctx, LeaveWidget::class.java).setAction(REFRESH),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            if (next == null) am.cancel(pi)
+            else am.setAndAllowWhileIdle(AlarmManager.RTC, minOf(next.arriveAt + 60_000L, startOfDay(now) + 86_400_000L + 60_000L), pi)
+        }
         val pi = PendingIntent.getActivity(ctx, 7001,
             Intent(ctx, LeaveQuickActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         ids.forEach { id ->
             val v = android.widget.RemoteViews(ctx.packageName, R.layout.widget_leave)
             v.setOnClickPendingIntent(R.id.leave_btn, pi)
+            if (next == null) {
+                v.setViewVisibility(R.id.leave_clock, android.view.View.VISIBLE)
+                v.setViewVisibility(R.id.leave_plan, android.view.View.GONE)
+            } else {
+                v.setViewVisibility(R.id.leave_clock, android.view.View.GONE)
+                v.setViewVisibility(R.id.leave_plan, android.view.View.VISIBLE)
+                v.setTextViewText(R.id.leave_day, dayTxt)
+                v.setTextViewText(R.id.leave_time, SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(next.departAt)))
+            }
             mgr.updateAppWidget(id, v)
         }
     }
