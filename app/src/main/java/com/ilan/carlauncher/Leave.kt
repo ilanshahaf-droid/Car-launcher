@@ -362,6 +362,9 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
     }
     var dest by remember { mutableStateOf(draft.editOf?.let { Dest(it.destName, it.lat, it.lon) }) }
     var destText by remember { mutableStateOf(draft.destText) }
+    // where the trip starts: null = where I am now
+    var origin by remember { mutableStateOf(draft.editOf?.takeIf { it.fromName != "מיקום נוכחי" && it.fromLat != 0.0 }?.let { Dest(it.fromName, it.fromLat, it.fromLon) }) }
+    var originText by remember { mutableStateOf("") }
     // arrival
     val initial = Calendar.getInstance().apply {
         timeInMillis = if (draft.arriveAt > 0) draft.arriveAt else System.currentTimeMillis() + 3600_000L
@@ -388,8 +391,25 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
         val arrive = arriveAt()
         val name = dest?.name ?: destText.trim()
         fun withDest(lat: Double, lon: Double) {
-            currentLocation(ctx) { here ->
-                if (here == null) { busy = false; error = "לא התקבל מיקום נוכחי – בדוק שה-GPS דולק"; return@currentLocation }
+            // the start: a chosen place / typed address, or the current location
+            fun withFrom(cb: (Double, Double, String) -> Unit) {
+                val o = origin
+                when {
+                    o != null && o.lat != 0.0 -> cb(o.lat, o.lon, o.name)
+                    o != null || originText.isNotBlank() -> {
+                        val addr = o?.address ?: originText.trim()
+                        geocode(ctx, addr) { a, b ->
+                            if (a == null || b == null) { busy = false; error = "כתובת המוצא לא נמצאה" } else cb(a, b, o?.name ?: addr)
+                        }
+                    }
+                    else -> currentLocation(ctx) { here ->
+                        if (here == null) { busy = false; error = "לא התקבל מיקום נוכחי – בדוק שה-GPS דולק" }
+                        else cb(here.latitude, here.longitude, "מיקום נוכחי")
+                    }
+                }
+            }
+            withFrom { fLat, fLon, fName ->
+                val here = object { val latitude = fLat; val longitude = fLon }
                 val main = Handler(Looper.getMainLooper())
                 Thread {
                     val e = Leave.estimateBlocking(ctx, here.latitude, here.longitude, lat, lon, arrive)
@@ -397,7 +417,7 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
                         busy = false; note = e.note
                         val travel = e.minutes
                         if (travel == null) { error = "לא הצלחתי לחשב מסלול – בדוק את החיבור לאינטרנט"; return@post }
-                        result = LeavePlan(System.currentTimeMillis(), name, lat, lon, arrive, here.latitude, here.longitude, "מיקום נוכחי",
+                        result = LeavePlan(System.currentTimeMillis(), name, lat, lon, arrive, here.latitude, here.longitude, fName,
                             travel, buffer, remind, before, System.currentTimeMillis(), e.source)
                     }
                 }.start()
@@ -421,6 +441,14 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
         title = { Text("⏰ מתי לצאת", color = TextMain) },
         text = {
             Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("יוצאים מ…", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(origin == null && originText.isBlank(), { origin = null; originText = ""; result = null }, label = { Text("📍 מיקום נוכחי") })
+                    dests.forEach { d -> FilterChip(origin == d, { origin = if (origin == d) null else d; originText = ""; result = null }, label = { Text(d.name) }) }
+                }
+                OutlinedTextField(if (origin != null) "" else originText, { originText = it; origin = null; result = null },
+                    label = { Text("או כתובת מוצא") }, singleLine = true, enabled = origin == null, modifier = Modifier.fillMaxWidth())
+
                 Text("יעד", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 if (dests.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     dests.forEach { d -> FilterChip(dest == d, { dest = if (dest == d) null else d; result = null }, label = { Text(d.name) }) }
@@ -503,6 +531,7 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
                         Text("צא ב-${hm.format(Date(r.departAt))}", color = Green, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                         Text(if (r.source == "google") "נסיעה צפויה לפי גוגל (עם התנועה הצפויה) ~${r.travelMin} דק׳ + ${r.bufferMin} דק׳ מרווח"
                             else "נסיעה משוערת ~${r.travelMin} דק׳ (כולל תוספת לעומס) + ${r.bufferMin} דק׳ מרווח", color = TextDim, fontSize = 13.sp)
+                        Text("יציאה מ: ${r.fromName}", color = TextDim, fontSize = 13.sp)
                         if (Leave.showWaze(ctx)) TextButton(onClick = { runCatching { ctx.startActivity(Leave.wazePlanIntent(r)) } }) {
                             Text("🚗 בדוק ותכנן בוויז", color = Accent, fontSize = 14.sp)
                         }
