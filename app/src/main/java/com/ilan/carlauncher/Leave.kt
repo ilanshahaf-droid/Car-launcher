@@ -67,7 +67,8 @@ data class LeavePlan(
 }
 
 /** What the planner dialog starts with (e.g. from a calendar event). */
-data class LeaveDraft(val destText: String = "", val arriveAt: Long = 0L)
+/** [editOf]: the planner opens on an existing trip; saving replaces it. */
+data class LeaveDraft(val destText: String = "", val arriveAt: Long = 0L, val editOf: LeavePlan? = null)
 
 object Leave {
     var plans by mutableStateOf<List<LeavePlan>>(emptyList())
@@ -359,7 +360,7 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
             listOfNotNull(prefs.homeAddress.takeIf { it.isNotBlank() }?.let { Dest("הבית", address = it) },
                 prefs.workAddress.takeIf { it.isNotBlank() }?.let { Dest("העבודה", address = it) })
     }
-    var dest by remember { mutableStateOf<Dest?>(null) }
+    var dest by remember { mutableStateOf(draft.editOf?.let { Dest(it.destName, it.lat, it.lon) }) }
     var destText by remember { mutableStateOf(draft.destText) }
     // arrival
     val initial = Calendar.getInstance().apply {
@@ -369,9 +370,9 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
     var dayOffset by remember { mutableIntStateOf(((startOfDay(initial.timeInMillis) - startOfDay(System.currentTimeMillis())) / 86_400_000L).toInt().coerceIn(0, 6)) }
     var hh by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("%02d".format(initial.get(Calendar.HOUR_OF_DAY)))) }
     var mm by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("%02d".format(initial.get(Calendar.MINUTE)))) }
-    var buffer by remember { mutableIntStateOf(10) }
-    var remind by remember { mutableStateOf(true) }
-    var before by remember { mutableIntStateOf(5) }
+    var buffer by remember { mutableIntStateOf(draft.editOf?.bufferMin ?: 10) }
+    var remind by remember { mutableStateOf(draft.editOf?.remind ?: true) }
+    var before by remember { mutableIntStateOf(draft.editOf?.remindBefore ?: 5) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<LeavePlan?>(null) }
@@ -512,7 +513,7 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
             }
         },
         confirmButton = {
-            Button(enabled = result != null && !busy, onClick = { result?.let { Leave.put(ctx, it) }; close() }) { Text("שמור") }
+            Button(enabled = result != null && !busy, onClick = { result?.let { draft.editOf?.let { old -> Leave.remove(ctx, old.id) }; Leave.put(ctx, it) }; close() }) { Text("שמור") }
         },
         dismissButton = { TextButton(onClick = close, enabled = !busy) { Text("ביטול") } },
     )
@@ -531,7 +532,11 @@ class LeaveQuickActivity : androidx.activity.ComponentActivity() {
                 else darkColorScheme(primary = Accent, background = Bg, surface = CardBg)
             MaterialTheme(colorScheme = scheme) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    LeavePlannerDialog(LeaveDraft()) { finish() }
+                    // a trip is planned → small menu (navigate / new / change); none → straight to the planner
+                    var draft by remember { mutableStateOf(if (Leave.plans.none { it.arriveAt > System.currentTimeMillis() }) LeaveDraft() else null) }
+                    val d = draft
+                    if (d != null) LeavePlannerDialog(d) { finish() }
+                    else LeaveMenu(this, { draft = it }) { finish() }
                 }
             }
         }
@@ -590,4 +595,49 @@ class LeaveWidget : android.appwidget.AppWidgetProvider() {
             mgr.updateAppWidget(id, v)
         }
     }
+}
+
+
+/** Widget tap when a trip is planned. */
+@Composable
+private fun LeaveMenu(ctx: Context, openPlanner: (LeaveDraft) -> Unit, close: () -> Unit) {
+    val now = System.currentTimeMillis()
+    val p = Leave.plans.filter { it.arriveAt > now }.minByOrNull { it.departAt } ?: run { openPlanner(LeaveDraft()); return }
+    val day = when (((startOfDay(p.departAt) - startOfDay(now)) / 86_400_000L).toInt()) {
+        0 -> "היום"; 1 -> "מחר"; else -> SimpleDateFormat("EEEE d.M", Locale("he", "IL")).format(Date(p.departAt))
+    }
+    val f = SimpleDateFormat("HH:mm", Locale.getDefault())
+    var confirmDelete by remember { mutableStateOf(false) }
+    @Composable fun Item(icon: String, text: String, color: Color = TextMain, onClick: () -> Unit) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(CardBg2).clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(icon, fontSize = 20.sp); Spacer(Modifier.width(10.dp))
+            Text(text, color = color, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        containerColor = CardBg,
+        title = {
+            Column {
+                Text("⏰ ${p.destName}", color = TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("$day · יציאה ${f.format(Date(p.departAt))} · הגעה ${f.format(Date(p.arriveAt))}", color = TextDim, fontSize = 14.sp)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Item("🧭", "נווט ל${p.destName} בוויז") {
+                    val waze = Intent(Intent.ACTION_VIEW, Uri.parse("https://waze.com/ul?ll=${p.lat},${p.lon}&navigate=yes"))
+                        .setPackage("com.waze").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { ctx.startActivity(waze) }.onFailure { runCatching { ctx.startActivity(Leave.navIntent(ctx, p)) } }
+                    close()
+                }
+                Item("＋", "תכנון נסיעה חדשה") { openPlanner(LeaveDraft()) }
+                Item("✏️", "שנה את התכנון") { openPlanner(LeaveDraft(p.destName, p.arriveAt, editOf = p)) }
+                if (!confirmDelete) Item("🗑", "מחק את הנסיעה", Red) { confirmDelete = true }
+                else Item("🗑", "למחוק את הנסיעה ל${p.destName}? הקש לאישור", Red) { Leave.remove(ctx, p.id); close() }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text("סגור") } },
+    )
 }
