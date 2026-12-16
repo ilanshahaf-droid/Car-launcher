@@ -23,7 +23,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** A gate without PalGate auto-open: when we get within [radius] metres, PalGate is brought up. */
-data class Gate(val name: String, val lat: Double, val lon: Double, val radius: Int = 150)
+/** [auto] = bring PalGate up when approaching this gate (can be switched off per gate in settings). */
+data class Gate(val name: String, val lat: Double, val lon: Double, val radius: Int = 150, val auto: Boolean = true)
 
 object GateStore {
     private fun sp(ctx: Context) = ctx.getSharedPreferences("gates", Context.MODE_PRIVATE)
@@ -32,13 +33,13 @@ object GateStore {
         val arr = JSONArray(sp(ctx).getString("list", "[]"))
         (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
-            Gate(o.getString("name"), o.getDouble("lat"), o.getDouble("lon"), o.optInt("radius", 150))
+            Gate(o.getString("name"), o.getDouble("lat"), o.getDouble("lon"), o.optInt("radius", 150), o.optBoolean("auto", true))
         }
     }.getOrDefault(emptyList())
 
     fun save(ctx: Context, list: List<Gate>) {
         val arr = JSONArray()
-        list.forEach { arr.put(JSONObject().put("name", it.name).put("lat", it.lat).put("lon", it.lon).put("radius", it.radius)) }
+        list.forEach { arr.put(JSONObject().put("name", it.name).put("lat", it.lat).put("lon", it.lon).put("radius", it.radius).put("auto", it.auto)) }
         sp(ctx).edit().putString("list", arr.toString()).apply()
     }
 
@@ -56,7 +57,7 @@ class GateWatchService : Service(), LocationListener {
         private const val ID_ALERT = 22
         private const val COOLDOWN = 5 * 60_000L
 
-        fun canRun(ctx: Context) = GateStore.enabled(ctx) && GateStore.load(ctx).isNotEmpty() &&
+        fun canRun(ctx: Context) = GateStore.enabled(ctx) && GateStore.load(ctx).any { it.auto } &&
             ctx.hasPerm(Manifest.permission.ACCESS_FINE_LOCATION)
 
         fun start(ctx: Context) {
@@ -91,7 +92,7 @@ class GateWatchService : Service(), LocationListener {
         }.isSuccess
         if (!ok) { stopSelf(); return START_NOT_STICKY }   // e.g. not allowed from background
 
-        gates = GateStore.load(this)
+        gates = GateStore.load(this).filter { it.auto }
         if (gates.isEmpty() || !hasPerm(Manifest.permission.ACCESS_FINE_LOCATION)) { stopSelf(); return START_NOT_STICKY }
         val lm = getSystemService(LocationManager::class.java)
         runCatching { lm.removeUpdates(this) }

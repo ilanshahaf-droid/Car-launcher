@@ -22,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -1112,7 +1113,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.39", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.40", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
@@ -1151,9 +1152,11 @@ fun GatesCard(act: MainActivity) {
     val locOk = remember(act.refreshTick) { ctx.hasPerm(android.Manifest.permission.ACCESS_FINE_LOCATION) }
 
     CarCard(title = "שערים – פלגייט נפתחת כשמתקרבים") {
-        Text("לשערים בלי פתיחה אוטומטית: כשמגיעים לטווח, פלגייט עולה על המסך ומושמעת הודעה. נשאר רק ללחוץ על השער.",
+        Text("כשמגיעים לטווח של שער, פלגייט עולה על המסך ומושמעת הודעה. נשאר רק ללחוץ על השער.",
             color = TextDim, fontSize = 13.sp)
-        ToggleRow("פעיל", enabled) { enabled = it; GateStore.setEnabled(ctx, it); GateWatchService.start(ctx) }
+        ToggleRow("פתיחה אוטומטית של פלגייט ליד שערים", enabled) { enabled = it; GateStore.setEnabled(ctx, it); GateWatchService.start(ctx) }
+        Text(if (enabled) "אפשר לכבות שער מסוים במתג שלו ברשימה" else "כבוי – פלגייט לא תיפתח לבד. כפתור \"שערים\" למטה ממשיך לעבוד.",
+            color = TextDim, fontSize = 12.sp)
         if (!locOk) PermRow("גישה למיקום", false) { act.requestRuntimePerms() }
         if (act.gates.size > 1) Text("לשינוי הסדר: לחיצה ארוכה על שער וגרירה", color = TextDim, fontSize = 12.sp,
             modifier = Modifier.padding(bottom = 4.dp))
@@ -1196,8 +1199,11 @@ fun GatesCard(act: MainActivity) {
                     Text("🔒", fontSize = 20.sp); Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(g.name, color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("טווח ${g.radius} מ׳", color = TextDim, fontSize = 12.sp)
+                        Text(if (g.auto && enabled) "טווח ${g.radius} מ׳ · אוטומטי" else "טווח ${g.radius} מ׳ · ידני בלבד", color = TextDim, fontSize = 12.sp)
                     }
+                    // per gate: bring PalGate up automatically near it, or not
+                    Switch(g.auto, { on -> act.saveGates(act.gates.mapIndexed { j, x -> if (j == i) x.copy(auto = on) else x }) },
+                        enabled = enabled, modifier = Modifier.scale(0.8f))
                     IconButton(onClick = {
                         editIndex = i; name = g.name; address = ""; locMode = "keep"; radius = g.radius; error = null; adding = "edit"
                     }) { Icon(Icons.Filled.Edit, "עריכה", tint = Accent) }
