@@ -1154,7 +1154,10 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                         Text("🔁 ${t.destName}", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text(t.days.sorted().joinToString(" ") { dn[it - 1] } + " · הגעה ${"%02d:%02d".format(t.hour, t.minute)} · מ${t.fromName}",
+                        Text(t.days.sorted().joinToString(" ") { dn[it - 1] } +
+                            (when (t.every) { 1 -> ""; 2 -> " · כל שבועיים"; else -> " · כל ${t.every} שבועות" }) +
+                            (if (t.anchor > 0 && t.every > 1) " מ-" + java.text.SimpleDateFormat("d.M", java.util.Locale.getDefault()).format(java.util.Date(t.anchor)) else "") +
+                            (if (t.until > 0) " עד " + java.text.SimpleDateFormat("d.M", java.util.Locale.getDefault()).format(java.util.Date(t.until)) else "") + " · הגעה ${"%02d:%02d".format(t.hour, t.minute)} · מ${t.fromName}",
                             color = TextDim, fontSize = 13.sp, maxLines = 1)
                     }
                     IconButton(onClick = { act.leaveDraft = LeaveDraft(template = true, tplEdit = t) }) { Icon(Icons.Filled.Edit, "עריכה", tint = Accent) }
@@ -1204,7 +1207,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.45", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.46", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

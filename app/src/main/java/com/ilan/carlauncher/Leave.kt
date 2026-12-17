@@ -81,7 +81,26 @@ data class LeaveTemplate(
     val id: Long, val days: Set<Int>, val destName: String, val lat: Double, val lon: Double,
     val fromName: String, val fromLat: Double, val fromLon: Double, val hour: Int, val minute: Int,
     val bufferMin: Int, val remind: Boolean, val remindBefore: Int,
-)
+    /** every [every] weeks, counting from the week of [anchor] (0 = from now); not after [until] (0 = no end) */
+    val every: Int = 1, val anchor: Long = 0L, val until: Long = 0L,
+) {
+    /** does this fixed trip happen on [day] (any time on that day)? */
+    fun on(day: Long): Boolean {
+        val c = Calendar.getInstance().apply { timeInMillis = day }
+        if (c.get(Calendar.DAY_OF_WEEK) !in days) return false
+        val d = startOfDay(day)
+        if (anchor > 0 && d < startOfDay(anchor)) return false
+        if (until > 0 && d > startOfDay(until)) return false
+        if (every <= 1 || anchor == 0L) return true
+        val weeks = Math.floorDiv(weekStart(d) - weekStart(startOfDay(anchor)) + 3 * 3600_000L, 7 * 86_400_000L)
+        return weeks % every == 0L
+    }
+}
+
+/** Sunday 00:00 of the week of [t] */
+fun weekStart(t: Long): Long = Calendar.getInstance().apply {
+    timeInMillis = startOfDay(t); add(Calendar.DAY_OF_YEAR, -(get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY))
+}.timeInMillis
 
 object Leave {
     var plans by mutableStateOf<List<LeavePlan>>(emptyList())
@@ -105,7 +124,8 @@ object Leave {
                 val o = a.getJSONObject(i); val d = o.getJSONArray("days")
                 LeaveTemplate(o.getLong("id"), (0 until d.length()).map { d.getInt(it) }.toSet(), o.getString("dest"), o.getDouble("lat"), o.getDouble("lon"),
                     o.getString("from"), o.getDouble("flat"), o.getDouble("flon"), o.getInt("h"), o.getInt("m"),
-                    o.optInt("buffer", 10), o.optBoolean("remind", true), o.optInt("before", 5))
+                    o.optInt("buffer", 10), o.optBoolean("remind", true), o.optInt("before", 5),
+                    o.optInt("every", 1), o.optLong("anchor"), o.optLong("until"))
             }
         }.getOrDefault(emptyList())
         val today = startOfDay(now)
@@ -123,7 +143,7 @@ object Leave {
         templates.forEach { t ->
             a.put(JSONObject().put("id", t.id).put("days", JSONArray(t.days.toList())).put("dest", t.destName).put("lat", t.lat).put("lon", t.lon)
                 .put("from", t.fromName).put("flat", t.fromLat).put("flon", t.fromLon).put("h", t.hour).put("m", t.minute)
-                .put("buffer", t.bufferMin).put("remind", t.remind).put("before", t.remindBefore))
+                .put("buffer", t.bufferMin).put("remind", t.remind).put("before", t.remindBefore).put("every", t.every).put("anchor", t.anchor).put("until", t.until))
         }
         sp(ctx).edit().putString("templates", a.toString()).putStringSet("handled", handled.toSet()).apply()
     }
@@ -237,7 +257,7 @@ object Leave {
                 for (d in 0..7) {
                     val c = Calendar.getInstance().apply { timeInMillis = startOfDay(now); add(Calendar.DAY_OF_YEAR, d) }
                     val dow = c.get(Calendar.DAY_OF_WEEK)
-                    templates.filter { dow in it.days }.forEach { t ->
+                    templates.filter { it.on(c.timeInMillis) }.forEach { t ->
                         val at = (c.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, t.hour); set(Calendar.MINUTE, t.minute) }.timeInMillis
                         val existing = snapshot.filter { it.tpl == t.id && startOfDay(it.arriveAt) == startOfDay(at) }
                         if (covered(t, at)) { existing.forEach { drop += it.id }; return@forEach }   // the calendar has it
@@ -561,6 +581,10 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
     val isTpl = draft.template
     val te = draft.tplEdit
     var days by remember { mutableStateOf(te?.days ?: emptySet()) }
+    var every by remember { mutableIntStateOf(te?.every ?: 1) }
+    var startAt by remember { mutableLongStateOf(te?.anchor ?: 0L) }   // 0 = the next one
+    var untilAt by remember { mutableLongStateOf(te?.until ?: 0L) }
+    var pickUntil by remember { mutableStateOf(false) }
     var dest by remember { mutableStateOf(draft.editOf?.let { Dest(it.destName, it.lat, it.lon) } ?: te?.let { Dest(it.destName, it.lat, it.lon) }) }
     var destText by remember { mutableStateOf(draft.destText) }
     // where the trip starts: null = where I am now
@@ -649,7 +673,8 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
             place(dest, destText) { dn, la, lo ->
                 busy = false
                 Leave.putTemplate(ctx, LeaveTemplate(te?.id ?: System.currentTimeMillis(), days, dn, la, lo, fn, fla, flo,
-                    (hh.text.toIntOrNull() ?: 0).coerceIn(0, 23), (mm.text.toIntOrNull() ?: 0).coerceIn(0, 59), buffer, remind, before))
+                    (hh.text.toIntOrNull() ?: 0).coerceIn(0, 23), (mm.text.toIntOrNull() ?: 0).coerceIn(0, 59), buffer, remind, before,
+                    every, if (every > 1 || startAt > 0) startAt else 0L, untilAt))
                 close()
             }
         }
@@ -681,6 +706,51 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
                     listOf("א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳").forEachIndexed { i, n ->
                         val dw = Calendar.SUNDAY + i
                         FilterChip(dw in days, { days = if (dw in days) days - dw else days + dw }, label = { Text(n) })
+                    }
+                }
+                if (isTpl) {
+                    // how often: every week / every 2, 3, 4 weeks – and from which date (e.g. alternate Sundays from home / from my partner's)
+                    Text("תדירות", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(1 to "כל שבוע", 2 to "כל שבועיים", 3 to "כל 3 שבועות", 4 to "כל 4 שבועות").forEach { (n, l) ->
+                            FilterChip(every == n, { every = n }, label = { Text(l) })
+                        }
+                    }
+                    if (days.isNotEmpty()) {
+                        Text(if (every > 1) "מתחיל ב… (מכאן כל ${if (every == 2) "שבועיים" else "$every שבועות"})" else "מתחיל ב…",
+                            color = TextDim, fontSize = 13.sp)
+                        // the next dates that fall on the chosen days
+                        val next = remember(days) {
+                            val l = mutableListOf<Long>(); val c = Calendar.getInstance().apply { timeInMillis = startOfDay(System.currentTimeMillis()) }
+                            while (l.size < 8) { if (c.get(Calendar.DAY_OF_WEEK) in days) l += c.timeInMillis; c.add(Calendar.DAY_OF_YEAR, 1) }
+                            l
+                        }
+                        val df = SimpleDateFormat("EEE d.M", Locale("he", "IL"))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(startAt == 0L, { startAt = 0L }, label = { Text("הקרוב") })
+                            next.forEach { d -> FilterChip(startOfDay(startAt) == d, { startAt = d }, label = { Text(df.format(Date(d))) }) }
+                            if (startAt > 0 && next.none { it == startOfDay(startAt) }) FilterChip(true, {}, label = { Text(df.format(Date(startAt))) })
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("עד תאריך: ", color = TextDim, fontSize = 13.sp)
+                        TextButton(onClick = { pickUntil = true }) {
+                            Text(if (untilAt > 0) SimpleDateFormat("d.M.yyyy", Locale.getDefault()).format(Date(untilAt)) else "ללא סיום", color = Accent)
+                        }
+                        if (untilAt > 0) TextButton(onClick = { untilAt = 0L }) { Text("✕", color = TextDim) }
+                    }
+                    if (pickUntil) {
+                        val st = rememberDatePickerState(initialSelectedDateMillis = if (untilAt > 0) untilAt else System.currentTimeMillis() + 30 * 86_400_000L)
+                        DatePickerDialog(onDismissRequest = { pickUntil = false },
+                            confirmButton = { TextButton(onClick = {
+                                st.selectedDateMillis?.let { utc ->
+                                    // the picker gives UTC midnight; keep the same calendar date locally
+                                    val u = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = utc }
+                                    untilAt = Calendar.getInstance().apply { clear(); set(u.get(Calendar.YEAR), u.get(Calendar.MONTH), u.get(Calendar.DAY_OF_MONTH)) }.timeInMillis
+                                }
+                                pickUntil = false
+                            }) { Text("אישור") } },
+                            dismissButton = { TextButton(onClick = { pickUntil = false }) { Text("ביטול") } }) { DatePicker(st) }
                     }
                 }
                 if (!isTpl) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
