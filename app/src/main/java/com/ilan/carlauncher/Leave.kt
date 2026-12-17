@@ -64,6 +64,8 @@ data class LeavePlan(
     val source: String = "est",
     /** made from a fixed weekly trip ([LeaveTemplate.id]); 0 = planned by hand */
     val tpl: Long = 0L,
+    /** made from a calendar event: "eventId@begin#location" ("" = not from the calendar) */
+    val cal: String = "",
 ) {
     val departAt get() = arriveAt - (travelMin + bufferMin) * 60_000L
 }
@@ -94,7 +96,7 @@ object Leave {
                 val o = a.getJSONObject(i)
                 LeavePlan(o.getLong("id"), o.getString("dest"), o.getDouble("lat"), o.getDouble("lon"), o.getLong("arrive"),
                     o.optDouble("flat", 0.0), o.optDouble("flon", 0.0), o.optString("from"),
-                    o.optInt("travel"), o.optInt("buffer", 10), o.optBoolean("remind", true), o.optInt("before", 5), o.optLong("calc"), o.optString("src", "est"), o.optLong("tpl"))
+                    o.optInt("travel"), o.optInt("buffer", 10), o.optBoolean("remind", true), o.optInt("before", 5), o.optLong("calc"), o.optString("src", "est"), o.optLong("tpl"), o.optString("cal"))
             }
         }.getOrDefault(emptyList()).filter { it.arriveAt > now - 30 * 60_000L }.sortedBy { it.arriveAt }
         templates = runCatching {
@@ -144,34 +146,118 @@ object Leave {
 
     @Volatile private var filling = false
 
-    /** Makes the trips of the fixed weekly trips for the coming week (drive time estimated for each), skipping days changed by hand. */
+    /** a calendar event with an address */
+    private data class CalEv(val key: String, val title: String, val loc: String, val begin: Long, val end: Long)
+
+    private fun calEvents(ctx: Context, from: Long, to: Long): List<CalEv>? {
+        val pr = Prefs(ctx)
+        if (!pr.leaveCal || !ctx.hasPerm(android.Manifest.permission.READ_CALENDAR)) return null
+        val ids = pr.leaveCalIds
+        val uri = android.provider.CalendarContract.Instances.CONTENT_URI.buildUpon().also {
+            android.content.ContentUris.appendId(it, from); android.content.ContentUris.appendId(it, to)
+        }.build()
+        val out = mutableListOf<CalEv>()
+        runCatching {
+            ctx.contentResolver.query(uri, arrayOf(
+                android.provider.CalendarContract.Instances.EVENT_ID, android.provider.CalendarContract.Instances.TITLE,
+                android.provider.CalendarContract.Instances.EVENT_LOCATION, android.provider.CalendarContract.Instances.BEGIN,
+                android.provider.CalendarContract.Instances.END, android.provider.CalendarContract.Instances.ALL_DAY,
+                android.provider.CalendarContract.Instances.CALENDAR_ID, android.provider.CalendarContract.Instances.SELF_ATTENDEE_STATUS),
+                null, null, android.provider.CalendarContract.Instances.BEGIN + " ASC")?.use { c ->
+                while (c.moveToNext()) {
+                    val loc = c.getString(2)?.trim().orEmpty()
+                    if (loc.isEmpty() || c.getInt(5) == 1) continue
+                    if (c.getInt(7) == android.provider.CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED) continue
+                    if (ids.isNotEmpty() && c.getLong(6).toString() !in ids) continue
+                    // online meetings are not trips
+                    if (Regex("zoom|teams|meet\\.google|http|וידאו|זום|טימס", RegexOption.IGNORE_CASE).containsMatchIn(loc)) continue
+                    val b = c.getLong(3)
+                    out += CalEv("cal:${c.getLong(0)}@$b#${loc.hashCode()}", c.getString(1)?.ifBlank { null } ?: loc, loc, b, c.getLong(4))
+                }
+            }
+        }
+        return out
+    }
+
+    private val geoCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Double, Double>>()
+    private fun geocodeBlocking(ctx: Context, a: String): Pair<Double, Double>? = geoCache[a] ?: runCatching {
+        @Suppress("DEPRECATION")
+        android.location.Geocoder(ctx, Locale("he", "IL")).getFromLocationName(a, 1)?.firstOrNull()?.let { it.latitude to it.longitude }
+    }.getOrNull()?.also { geoCache[a] = it }
+
+    private fun near(aLat: Double, aLon: Double, bLat: Double, bLon: Double): Boolean {
+        val d = FloatArray(1); android.location.Location.distanceBetween(aLat, aLon, bLat, bLon, d); return d[0] < 400
+    }
+
+    /**
+     * Keeps the planned trips in step with:
+     * - the calendar: every event with an address becomes a trip (arrive when it starts, leave from home or from the
+     *   previous event that day); a moved / cancelled event updates or removes its trip;
+     * - the fixed weekly trips – a day that already has a calendar trip to the same place at about the same time is skipped.
+     * Trips changed or deleted by hand are left alone.
+     */
     fun fillWeek(ctx: Context) {
         val app = ctx.applicationContext
         scheduleDaily(app)
-        if (templates.isEmpty() || filling) return
-        val now = System.currentTimeMillis()
-        val todo = mutableListOf<Pair<LeaveTemplate, Long>>()
-        for (d in 0..7) {
-            val c = Calendar.getInstance().apply { timeInMillis = startOfDay(now); add(Calendar.DAY_OF_YEAR, d) }
-            val dow = c.get(Calendar.DAY_OF_WEEK)
-            templates.filter { dow in it.days }.forEach { t ->
-                val at = (c.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, t.hour); set(Calendar.MINUTE, t.minute) }.timeInMillis
-                if (at > now + 5 * 60_000L && hkey(t.id, at) !in handled &&
-                    plans.none { it.tpl == t.id && startOfDay(it.arriveAt) == startOfDay(at) }) todo += t to at
-            }
-        }
-        if (todo.isEmpty()) return
+        if (filling) return
+        val pr = Prefs(app)
+        if (templates.isEmpty() && !pr.leaveCal) return
         filling = true
         val main = Handler(Looper.getMainLooper())
+        val snapshot = plans
         Thread {
-            val base = System.currentTimeMillis()
-            val made = todo.mapIndexed { i, (t, at) ->
-                val e = runCatching { estimateBlocking(app, t.fromLat, t.fromLon, t.lat, t.lon, at) }.getOrNull()
-                LeavePlan(base + i, t.destName, t.lat, t.lon, at, t.fromLat, t.fromLon, t.fromName,
-                    e?.minutes ?: 30, t.bufferMin, t.remind, t.remindBefore, System.currentTimeMillis(), e?.source ?: "est", t.id)
+            val now = System.currentTimeMillis()
+            val horizon = startOfDay(now) + 8 * 86_400_000L
+            val add = mutableListOf<LeavePlan>()
+            val drop = mutableListOf<Long>()
+            var base = System.currentTimeMillis()
+            runCatching {
+                // ---- calendar ----
+                val evs = calEvents(app, now - 12 * 3600_000L, horizon)
+                if (evs != null) {
+                    val keys = evs.map { it.key }.toSet()
+                    snapshot.filter { it.cal.isNotEmpty() && it.arriveAt > now && it.cal !in keys }.forEach { drop += it.id }
+                    val home = pr.homeAddress.takeIf { it.isNotBlank() }?.let { geocodeBlocking(app, it) }
+                    evs.forEachIndexed { idx, e ->
+                        if (e.begin <= now + 5 * 60_000L || snapshot.any { it.cal == e.key } || (e.key + "@" + startOfDay(e.begin)) in handled) return@forEachIndexed
+                        val to = geocodeBlocking(app, e.loc) ?: return@forEachIndexed
+                        // start: the previous event with an address that day (ended up to 3 hours before), else home
+                        val prev = evs.take(idx).lastOrNull { startOfDay(it.begin) == startOfDay(e.begin) && it.end <= e.begin && e.begin - it.end <= 3 * 3600_000L }
+                        val from = prev?.let { p -> geocodeBlocking(app, p.loc)?.let { Triple(p.title, it.first, it.second) } }
+                            ?: home?.let { Triple("הבית", it.first, it.second) } ?: return@forEachIndexed
+                        if (near(from.second, from.third, to.first, to.second)) return@forEachIndexed
+                        val est = runCatching { estimateBlocking(app, from.second, from.third, to.first, to.second, e.begin) }.getOrNull()
+                        add += LeavePlan(base++, e.title, to.first, to.second, e.begin, from.second, from.third, from.first,
+                            est?.minutes ?: 30, 10, true, 5, System.currentTimeMillis(), est?.source ?: "est", 0L, e.key)
+                    }
+                }
+                // ---- fixed weekly trips ----
+                val calPlans = snapshot.filter { it.cal.isNotEmpty() && it.id !in drop } + add
+                fun covered(t: LeaveTemplate, at: Long) = calPlans.any { kotlin.math.abs(it.arriveAt - at) <= 90 * 60_000L && near(it.lat, it.lon, t.lat, t.lon) }
+                for (d in 0..7) {
+                    val c = Calendar.getInstance().apply { timeInMillis = startOfDay(now); add(Calendar.DAY_OF_YEAR, d) }
+                    val dow = c.get(Calendar.DAY_OF_WEEK)
+                    templates.filter { dow in it.days }.forEach { t ->
+                        val at = (c.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, t.hour); set(Calendar.MINUTE, t.minute) }.timeInMillis
+                        val existing = snapshot.filter { it.tpl == t.id && startOfDay(it.arriveAt) == startOfDay(at) }
+                        if (covered(t, at)) { existing.forEach { drop += it.id }; return@forEach }   // the calendar has it
+                        if (at > now + 5 * 60_000L && hkey(t.id, at) !in handled && existing.isEmpty()) {
+                            val e = runCatching { estimateBlocking(app, t.fromLat, t.fromLon, t.lat, t.lon, at) }.getOrNull()
+                            add += LeavePlan(base++, t.destName, t.lat, t.lon, at, t.fromLat, t.fromLon, t.fromName,
+                                e?.minutes ?: 30, t.bufferMin, t.remind, t.remindBefore, System.currentTimeMillis(), e?.source ?: "est", t.id)
+                        }
+                    }
+                }
             }
             main.post {
-                runCatching { made.forEach { m -> if (plans.none { it.tpl == m.tpl && startOfDay(it.arriveAt) == startOfDay(m.arriveAt) }) put(app, m) } }
+                runCatching {
+                    drop.forEach { removeQuiet(app, it) }
+                    add.forEach { m ->
+                        val dup = if (m.cal.isNotEmpty()) plans.any { it.cal == m.cal }
+                            else plans.any { it.tpl == m.tpl && startOfDay(it.arriveAt) == startOfDay(m.arriveAt) }
+                        if (!dup) put(app, m)
+                    }
+                }
                 filling = false
             }
         }.start()
@@ -182,8 +268,12 @@ object Leave {
         val am = ctx.getSystemService(AlarmManager::class.java)
         val pi = PendingIntent.getBroadcast(ctx, 7003, Intent(ctx, LeaveWidget::class.java).setAction(LeaveWidget.REFRESH),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        if (templates.isEmpty()) am.cancel(pi)
-        else am.setAndAllowWhileIdle(AlarmManager.RTC, startOfDay(System.currentTimeMillis()) + 86_400_000L + 5 * 60_000L, pi)
+        if (templates.isEmpty() && !Prefs(ctx).leaveCal) am.cancel(pi)
+        else {
+            // nightly; with the calendar also every 2 hours, so moved / new events are picked up
+            val night = startOfDay(System.currentTimeMillis()) + 86_400_000L + 5 * 60_000L
+            am.setAndAllowWhileIdle(AlarmManager.RTC, if (Prefs(ctx).leaveCal) minOf(night, System.currentTimeMillis() + 2 * 3600_000L) else night, pi)
+        }
     }
 
     private fun persist(ctx: Context) {
@@ -191,7 +281,7 @@ object Leave {
         plans.forEach { p ->
             a.put(JSONObject().put("id", p.id).put("dest", p.destName).put("lat", p.lat).put("lon", p.lon).put("arrive", p.arriveAt)
                 .put("flat", p.fromLat).put("flon", p.fromLon).put("from", p.fromName).put("travel", p.travelMin)
-                .put("buffer", p.bufferMin).put("remind", p.remind).put("before", p.remindBefore).put("calc", p.calcAt).put("src", p.source).put("tpl", p.tpl))
+                .put("buffer", p.bufferMin).put("remind", p.remind).put("before", p.remindBefore).put("calc", p.calcAt).put("src", p.source).put("tpl", p.tpl).put("cal", p.cal))
         }
         sp(ctx).edit().putString("plans", a.toString()).apply()
     }
@@ -203,7 +293,11 @@ object Leave {
 
     /** Deleting (or changing) one trip of a fixed weekly trip only affects that day. */
     fun remove(ctx: Context, id: Long) {
-        plans.find { it.id == id }?.takeIf { it.tpl != 0L }?.let { handled += hkey(it.tpl, it.arriveAt); persistTemplates(ctx) }
+        plans.find { it.id == id }?.let { p ->
+            if (p.tpl != 0L) handled += hkey(p.tpl, p.arriveAt)
+            if (p.cal.isNotEmpty()) handled += p.cal + "@" + startOfDay(p.arriveAt)
+            if (p.tpl != 0L || p.cal.isNotEmpty()) persistTemplates(ctx)
+        }
         removeQuiet(ctx, id)
     }
 
@@ -416,7 +510,7 @@ fun LeaveCard(act: MainActivity) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(CardBg2).padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text((if (p.tpl != 0L) "🔁 " else "") + p.destName, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text((if (p.tpl != 0L) "🔁 " else if (p.cal.isNotEmpty()) "📅 " else "") + p.destName, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${dayWord(p.arriveAt)}הגעה ${hm.format(Date(p.arriveAt))} · נסיעה ~${p.travelMin} דק׳" + if (p.source == "google") " (גוגל)" else "",
                         color = TextDim, fontSize = 13.sp)
                     Text(if (late) "היה צריך לצאת ב-${hm.format(Date(p.departAt))}" else

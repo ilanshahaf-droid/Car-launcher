@@ -64,6 +64,14 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putBoolean("closeOnDisconnect", v).apply()
 
     /** "מתי לצאת": estimate with Google's predicted traffic (needs [googleKey]) and/or show a "plan in Waze" button. */
+    /** "מתי לצאת": calendar events with an address become planned trips; [leaveCalIds] empty = all calendars */
+    var leaveCal: Boolean
+        get() = sp.getBoolean("leaveCal", true)
+        set(v) = sp.edit().putBoolean("leaveCal", v).apply()
+    var leaveCalIds: Set<String>
+        get() = sp.getStringSet("leaveCalIds", emptySet()) ?: emptySet()
+        set(v) = sp.edit().putStringSet("leaveCalIds", v).apply()
+
     var leaveGoogle: Boolean
         get() = sp.getBoolean("leaveGoogle", true)
         set(v) = sp.edit().putBoolean("leaveGoogle", v).apply()

@@ -1125,6 +1125,40 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
                 }
             }
             TextButton(onClick = { act.leaveDraft = LeaveDraft(template = true) }) { Text("＋ נסיעה קבועה", color = Accent, fontSize = 15.sp) }
+
+            // trips from the calendar
+            Spacer(Modifier.height(8.dp))
+            var cal by remember { mutableStateOf(p.leaveCal) }
+            var calIds by remember { mutableStateOf(p.leaveCalIds) }
+            ToggleRow("📅 נסיעות מהיומן (אירועים עם כתובת)", cal) { cal = it; p.leaveCal = it; Leave.fillWeek(act) }
+            Text("אירוע שיש בו כתובת בשדה \"מיקום\" הופך לנסיעה: הגעה בתחילת האירוע, יציאה מהבית או מהאירוע הקודם באותו יום. אירוע שזז או בוטל – הנסיעה מתעדכנת. ביום שיש ביומן אירוע לאותו מקום, הנסיעה הקבועה לא נוצרת.",
+                color = TextDim, fontSize = 13.sp)
+            if (cal) {
+                val calOk = remember(act.refreshTick) { act.hasPerm(android.Manifest.permission.READ_CALENDAR) }
+                if (!calOk) PermRow("גישה ליומן", false) { act.requestRuntimePerms() }
+                if (p.homeAddress.isBlank()) Text("כדאי להגדיר כתובת בית (בהגדרות הרכב) – ממנה מחושבת היציאה", color = Orange, fontSize = 13.sp)
+                val cals = remember(calOk) {
+                    if (!calOk) emptyList() else runCatching {
+                        val l = mutableListOf<Pair<String, String>>()
+                        act.contentResolver.query(android.provider.CalendarContract.Calendars.CONTENT_URI,
+                            arrayOf(android.provider.CalendarContract.Calendars._ID, android.provider.CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+                                android.provider.CalendarContract.Calendars.VISIBLE), null, null, null)?.use { c ->
+                            while (c.moveToNext()) if (c.getInt(2) == 1) l += c.getLong(0).toString() to (c.getString(1) ?: "")
+                        }
+                        l
+                    }.getOrDefault(emptyList())
+                }
+                if (cals.size > 1) {
+                    Text("מאילו יומנים (בלי בחירה = כולם):", color = TextDim, fontSize = 13.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        cals.forEach { (id, name) ->
+                            FilterChip(id in calIds, {
+                                calIds = if (id in calIds) calIds - id else calIds + id; p.leaveCalIds = calIds; Leave.fillWeek(act)
+                            }, label = { Text(name, maxLines = 1) })
+                        }
+                    }
+                }
+            }
         }
 
         CarCard(title = "כללי") {
@@ -1133,7 +1167,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.43.1", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.44", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
