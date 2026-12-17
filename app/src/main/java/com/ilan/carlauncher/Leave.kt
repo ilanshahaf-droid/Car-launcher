@@ -516,7 +516,7 @@ private val hm get() = SimpleDateFormat("HH:mm", Locale.getDefault())
 fun LeaveCard(act: MainActivity) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(30_000) } }
-    val list = Leave.plans.filter { it.arriveAt > now - 15 * 60_000L }
+    val list = Leave.plans.filter { it.arriveAt > now - 15 * 60_000L }.sortedBy { it.departAt }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(CardBg).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("⏰", fontSize = 20.sp); Spacer(Modifier.width(8.dp))
@@ -524,7 +524,17 @@ fun LeaveCard(act: MainActivity) {
             TextButton(onClick = { act.leaveDraft = LeaveDraft() }) { Text("＋ תכנון יציאה", color = Accent, fontSize = 14.sp) }
         }
         if (list.isEmpty()) Text("מגדירים יעד ושעת הגעה, ומקבלים מתי לצאת ותזכורת", color = TextDim, fontSize = 14.sp)
-        list.forEach { p ->
+        // on the home screen only the nearest trip; all of them are in Settings → מתי לצאת
+        list.firstOrNull()?.let { LeaveRow(act, it, now) }
+        if (list.size > 1) TextButton(onClick = { act.settingsTopic = "leave" }) {
+            Text("כל הנסיעות המתוכננות (${list.size}) ›", color = Accent, fontSize = 14.sp)
+        }
+    }
+}
+
+/** One planned trip: name, arrival, when to leave, Waze / navigate / delete. */
+@Composable
+fun LeaveRow(act: MainActivity, p: LeavePlan, now: Long = System.currentTimeMillis()) {
             val mins = ((p.departAt - now) / 60_000L).toInt()
             val late = mins < 0
             Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(CardBg2).padding(10.dp),
@@ -547,8 +557,6 @@ fun LeaveCard(act: MainActivity) {
                     Icon(Icons.Filled.Close, "מחק", tint = TextDim, modifier = Modifier.size(18.dp))
                 }
             }
-        }
-    }
 }
 
 private fun fmtMins(m: Int) = if (m >= 60) "${m / 60}:${"%02d".format(m % 60)} ש׳" else "$m דק׳"

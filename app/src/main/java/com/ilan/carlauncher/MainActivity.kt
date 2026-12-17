@@ -59,6 +59,8 @@ class MainActivity : ComponentActivity() {
     var radioMode by mutableStateOf("separate")
     /** non-null = the "מתי לצאת" planner is open */
     var leaveDraft by mutableStateOf<LeaveDraft?>(null)
+    /** open Settings on this topic (e.g. "leave") */
+    var settingsTopic by mutableStateOf<String?>(null)
     var musicSource by mutableStateOf("spotify")
 
     private var iconFor = -1

@@ -70,6 +70,7 @@ val Red = Color(0xFFF87171)
 @Composable
 fun CarApp(act: MainActivity) {
     var screen by remember { mutableStateOf("home") }
+    LaunchedEffect(act.settingsTopic) { if (act.settingsTopic != null) screen = "settings" }
     LaunchedEffect(act.pendingScreen) { act.pendingScreen?.let { screen = it; act.pendingScreen = null } }
     LaunchedEffect(Unit) { while (true) { Look.isDay = Look.computeDay(); delay(60_000) } }
     val scheme = if (Look.palette.light) lightColorScheme(primary = Accent, background = Bg, surface = CardBg)
@@ -996,7 +997,8 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
     }
 
     // settings are grouped into topics: a list of topics, and each opens its own page
-    var cat by rememberSaveable { mutableStateOf<String?>(null) }
+    var cat by rememberSaveable { mutableStateOf<String?>(act.settingsTopic) }
+    LaunchedEffect(act.settingsTopic) { act.settingsTopic?.let { cat = it; act.settingsTopic = null } }
     androidx.activity.compose.BackHandler(enabled = cat != null) { cat = null }
     val permsOk = remember(tick) {
         NotifListener.isEnabled(ctx) && Settings.canDrawOverlays(ctx) && ctx.hasPerm(android.Manifest.permission.READ_CALENDAR) &&
@@ -1126,6 +1128,13 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
 
         if (cat == "gates") GatesCard(act)
 
+        if (cat == "leave") CarCard(title = "נסיעות מתוכננות") {
+            val now = System.currentTimeMillis()
+            val all = Leave.plans.filter { it.arriveAt > now - 15 * 60_000L }.sortedBy { it.departAt }
+            if (all.isEmpty()) Text("אין נסיעות מתוכננות", color = TextDim, fontSize = 14.sp)
+            all.forEach { LeaveRow(act, it, now) }
+            TextButton(onClick = { act.leaveDraft = LeaveDraft() }) { Text("＋ תכנון יציאה", color = Accent, fontSize = 15.sp) }
+        }
         if (cat == "leave") CarCard(title = "מתי לצאת") {
             var g by remember { mutableStateOf(p.leaveGoogle) }
             var w by remember { mutableStateOf(p.leaveWaze) }
@@ -1207,7 +1216,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.46.1", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.47", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
