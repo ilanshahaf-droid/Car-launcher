@@ -3,13 +3,15 @@
     android:id="@+id/leave_btn" android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="@drawable/widget_leave_bg">
     <TextView android:id="@+id/leave_clock" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_gravity="center" android:text="⏰" android:textSize="40sp" android:includeFontPadding="false" />
+        android:layout_gravity="center" android:text="⏰" android:textSize="40sp" android:includeFontPadding="false" android:maxLines="1" />
+    <!-- the text shrinks to fit whatever size the home screen gives the widget -->
     <LinearLayout android:id="@+id/leave_plan" android:layout_width="match_parent" android:layout_height="match_parent"
-        android:orientation="vertical" android:gravity="center" android:padding="2dp" android:visibility="gone">
-        <TextView android:id="@+id/leave_day" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:textColor="#FFD54F" android:textSize="13sp" android:textStyle="bold" android:maxLines="1" android:includeFontPadding="false" />
-        <TextView android:id="@+id/leave_time" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:textColor="#FFFFFF" android:textSize="21sp" android:textStyle="bold" android:maxLines="1" android:includeFontPadding="false"
-            android:layout_marginTop="2dp" />
+        android:orientation="vertical" android:gravity="center" android:padding="5dp" android:visibility="gone">
+        <TextView android:id="@+id/leave_day" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:gravity="center" android:textColor="#FFD54F" android:textStyle="bold" android:maxLines="1" android:includeFontPadding="false"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="6sp" android:autoSizeMaxTextSize="14sp" android:autoSizeStepGranularity="1sp" />
+        <TextView android:id="@+id/leave_time" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1.7"
+            android:gravity="center" android:textColor="#FFFFFF" android:textStyle="bold" android:maxLines="1" android:includeFontPadding="false"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="7sp" android:autoSizeMaxTextSize="24sp" android:autoSizeStepGranularity="1sp" />
     </LinearLayout>
 </FrameLayout>
