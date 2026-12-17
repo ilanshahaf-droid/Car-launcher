@@ -674,7 +674,13 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
                 busy = false
                 Leave.putTemplate(ctx, LeaveTemplate(te?.id ?: System.currentTimeMillis(), days, dn, la, lo, fn, fla, flo,
                     (hh.text.toIntOrNull() ?: 0).coerceIn(0, 23), (mm.text.toIntOrNull() ?: 0).coerceIn(0, 59), buffer, remind, before,
-                    every, if (every > 1 || startAt > 0) startAt else 0L, untilAt))
+                    every, when {
+                        startAt > 0 -> startAt
+                        // "the next one": the alternate weeks count from the coming chosen day
+                        every > 1 -> Calendar.getInstance().apply { timeInMillis = startOfDay(System.currentTimeMillis())
+                            while (get(Calendar.DAY_OF_WEEK) !in days) add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
+                        else -> 0L
+                    }, untilAt))
                 close()
             }
         }
