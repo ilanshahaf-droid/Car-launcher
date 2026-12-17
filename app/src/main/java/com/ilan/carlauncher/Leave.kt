@@ -62,13 +62,24 @@ data class LeavePlan(
     val travelMin: Int, val bufferMin: Int, val remind: Boolean, val remindBefore: Int, val calcAt: Long,
     /** "google" = Google predicted traffic, "est" = open route service + rush-hour allowance */
     val source: String = "est",
+    /** made from a fixed weekly trip ([LeaveTemplate.id]); 0 = planned by hand */
+    val tpl: Long = 0L,
 ) {
     val departAt get() = arriveAt - (travelMin + bufferMin) * 60_000L
 }
 
 /** What the planner dialog starts with (e.g. from a calendar event). */
 /** [editOf]: the planner opens on an existing trip; saving replaces it. */
-data class LeaveDraft(val destText: String = "", val arriveAt: Long = 0L, val editOf: LeavePlan? = null)
+data class LeaveDraft(val destText: String = "", val arriveAt: Long = 0L, val editOf: LeavePlan? = null,
+    /** true = the dialog edits a fixed weekly trip ([tplEdit] or a new one) instead of one trip */
+    val template: Boolean = false, val tplEdit: LeaveTemplate? = null)
+
+/** A fixed (default) trip on chosen weekdays, e.g. Monday from home to ק.ש.ר, arriving 16:00. [days] are Calendar.DAY_OF_WEEK values. */
+data class LeaveTemplate(
+    val id: Long, val days: Set<Int>, val destName: String, val lat: Double, val lon: Double,
+    val fromName: String, val fromLat: Double, val fromLon: Double, val hour: Int, val minute: Int,
+    val bufferMin: Int, val remind: Boolean, val remindBefore: Int,
+)
 
 object Leave {
     var plans by mutableStateOf<List<LeavePlan>>(emptyList())
@@ -83,9 +94,96 @@ object Leave {
                 val o = a.getJSONObject(i)
                 LeavePlan(o.getLong("id"), o.getString("dest"), o.getDouble("lat"), o.getDouble("lon"), o.getLong("arrive"),
                     o.optDouble("flat", 0.0), o.optDouble("flon", 0.0), o.optString("from"),
-                    o.optInt("travel"), o.optInt("buffer", 10), o.optBoolean("remind", true), o.optInt("before", 5), o.optLong("calc"), o.optString("src", "est"))
+                    o.optInt("travel"), o.optInt("buffer", 10), o.optBoolean("remind", true), o.optInt("before", 5), o.optLong("calc"), o.optString("src", "est"), o.optLong("tpl"))
             }
         }.getOrDefault(emptyList()).filter { it.arriveAt > now - 30 * 60_000L }.sortedBy { it.arriveAt }
+        templates = runCatching {
+            val a = JSONArray(sp(ctx).getString("templates", "[]"))
+            (0 until a.length()).map { i ->
+                val o = a.getJSONObject(i); val d = o.getJSONArray("days")
+                LeaveTemplate(o.getLong("id"), (0 until d.length()).map { d.getInt(it) }.toSet(), o.getString("dest"), o.getDouble("lat"), o.getDouble("lon"),
+                    o.getString("from"), o.getDouble("flat"), o.getDouble("flon"), o.getInt("h"), o.getInt("m"),
+                    o.optInt("buffer", 10), o.optBoolean("remind", true), o.optInt("before", 5))
+            }
+        }.getOrDefault(emptyList())
+        val today = startOfDay(now)
+        handled = (sp(ctx).getStringSet("handled", emptySet()) ?: emptySet()).filter { (it.substringAfter('@').toLongOrNull() ?: 0) >= today }.toMutableSet()
+    }
+
+    // ---------------- fixed weekly trips ----------------
+    var templates by mutableStateOf<List<LeaveTemplate>>(emptyList())
+    /** "templateId@day" of days whose fixed trip was changed or deleted – not created again */
+    private var handled = mutableSetOf<String>()
+    private fun hkey(tpl: Long, at: Long) = "$tpl@${startOfDay(at)}"
+
+    private fun persistTemplates(ctx: Context) {
+        val a = JSONArray()
+        templates.forEach { t ->
+            a.put(JSONObject().put("id", t.id).put("days", JSONArray(t.days.toList())).put("dest", t.destName).put("lat", t.lat).put("lon", t.lon)
+                .put("from", t.fromName).put("flat", t.fromLat).put("flon", t.fromLon).put("h", t.hour).put("m", t.minute)
+                .put("buffer", t.bufferMin).put("remind", t.remind).put("before", t.remindBefore))
+        }
+        sp(ctx).edit().putString("templates", a.toString()).putStringSet("handled", handled.toSet()).apply()
+    }
+
+    /** Saves a fixed trip; its upcoming trips are made again from it (days already changed by hand stay as they are). */
+    fun putTemplate(ctx: Context, t: LeaveTemplate) {
+        templates = templates.filterNot { it.id == t.id } + t
+        persistTemplates(ctx)
+        val now = System.currentTimeMillis()
+        plans.filter { it.tpl == t.id && it.arriveAt > now }.forEach { removeQuiet(ctx, it.id) }
+        fillWeek(ctx)
+    }
+
+    fun removeTemplate(ctx: Context, id: Long) {
+        templates = templates.filterNot { it.id == id }
+        persistTemplates(ctx)
+        val now = System.currentTimeMillis()
+        plans.filter { it.tpl == id && it.arriveAt > now }.forEach { removeQuiet(ctx, it.id) }
+    }
+
+    @Volatile private var filling = false
+
+    /** Makes the trips of the fixed weekly trips for the coming week (drive time estimated for each), skipping days changed by hand. */
+    fun fillWeek(ctx: Context) {
+        val app = ctx.applicationContext
+        scheduleDaily(app)
+        if (templates.isEmpty() || filling) return
+        val now = System.currentTimeMillis()
+        val todo = mutableListOf<Pair<LeaveTemplate, Long>>()
+        for (d in 0..7) {
+            val c = Calendar.getInstance().apply { timeInMillis = startOfDay(now); add(Calendar.DAY_OF_YEAR, d) }
+            val dow = c.get(Calendar.DAY_OF_WEEK)
+            templates.filter { dow in it.days }.forEach { t ->
+                val at = (c.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, t.hour); set(Calendar.MINUTE, t.minute) }.timeInMillis
+                if (at > now + 5 * 60_000L && hkey(t.id, at) !in handled &&
+                    plans.none { it.tpl == t.id && startOfDay(it.arriveAt) == startOfDay(at) }) todo += t to at
+            }
+        }
+        if (todo.isEmpty()) return
+        filling = true
+        val main = Handler(Looper.getMainLooper())
+        Thread {
+            val base = System.currentTimeMillis()
+            val made = todo.mapIndexed { i, (t, at) ->
+                val e = runCatching { estimateBlocking(app, t.fromLat, t.fromLon, t.lat, t.lon, at) }.getOrNull()
+                LeavePlan(base + i, t.destName, t.lat, t.lon, at, t.fromLat, t.fromLon, t.fromName,
+                    e?.minutes ?: 30, t.bufferMin, t.remind, t.remindBefore, System.currentTimeMillis(), e?.source ?: "est", t.id)
+            }
+            main.post {
+                runCatching { made.forEach { m -> if (plans.none { it.tpl == m.tpl && startOfDay(it.arriveAt) == startOfDay(m.arriveAt) }) put(app, m) } }
+                filling = false
+            }
+        }.start()
+    }
+
+    /** every night: make the next day's fixed trip */
+    private fun scheduleDaily(ctx: Context) = runCatching {
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        val pi = PendingIntent.getBroadcast(ctx, 7003, Intent(ctx, LeaveWidget::class.java).setAction(LeaveWidget.REFRESH),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        if (templates.isEmpty()) am.cancel(pi)
+        else am.setAndAllowWhileIdle(AlarmManager.RTC, startOfDay(System.currentTimeMillis()) + 86_400_000L + 5 * 60_000L, pi)
     }
 
     private fun persist(ctx: Context) {
@@ -93,7 +191,7 @@ object Leave {
         plans.forEach { p ->
             a.put(JSONObject().put("id", p.id).put("dest", p.destName).put("lat", p.lat).put("lon", p.lon).put("arrive", p.arriveAt)
                 .put("flat", p.fromLat).put("flon", p.fromLon).put("from", p.fromName).put("travel", p.travelMin)
-                .put("buffer", p.bufferMin).put("remind", p.remind).put("before", p.remindBefore).put("calc", p.calcAt).put("src", p.source))
+                .put("buffer", p.bufferMin).put("remind", p.remind).put("before", p.remindBefore).put("calc", p.calcAt).put("src", p.source).put("tpl", p.tpl))
         }
         sp(ctx).edit().putString("plans", a.toString()).apply()
     }
@@ -103,7 +201,13 @@ object Leave {
         persist(ctx); schedule(ctx, p); LeaveWidget.refresh(ctx)
     }
 
+    /** Deleting (or changing) one trip of a fixed weekly trip only affects that day. */
     fun remove(ctx: Context, id: Long) {
+        plans.find { it.id == id }?.takeIf { it.tpl != 0L }?.let { handled += hkey(it.tpl, it.arriveAt); persistTemplates(ctx) }
+        removeQuiet(ctx, id)
+    }
+
+    private fun removeQuiet(ctx: Context, id: Long) {
         plans = plans.filterNot { it.id == id }
         persist(ctx); cancel(ctx, id); LeaveWidget.refresh(ctx)
         runCatching { ctx.getSystemService(NotificationManager::class.java).cancel(noteId(id)) }
@@ -286,7 +390,7 @@ class LeaveAlarmReceiver : BroadcastReceiver() {
 /** Alarms are cleared on reboot – set them again. */
 class LeaveBootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) { Leave.rescheduleAll(ctx.applicationContext); LeaveWidget.refresh(ctx.applicationContext) }
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) { Leave.rescheduleAll(ctx.applicationContext); LeaveWidget.refresh(ctx.applicationContext); Leave.fillWeek(ctx) }
     }
 }
 
@@ -312,7 +416,7 @@ fun LeaveCard(act: MainActivity) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(CardBg2).padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(p.destName, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text((if (p.tpl != 0L) "🔁 " else "") + p.destName, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${dayWord(p.arriveAt)}הגעה ${hm.format(Date(p.arriveAt))} · נסיעה ~${p.travelMin} דק׳" + if (p.source == "google") " (גוגל)" else "",
                         color = TextDim, fontSize = 13.sp)
                     Text(if (late) "היה צריך לצאת ב-${hm.format(Date(p.departAt))}" else
@@ -360,22 +464,27 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
             listOfNotNull(prefs.homeAddress.takeIf { it.isNotBlank() }?.let { Dest("הבית", address = it) },
                 prefs.workAddress.takeIf { it.isNotBlank() }?.let { Dest("העבודה", address = it) })
     }
-    var dest by remember { mutableStateOf(draft.editOf?.let { Dest(it.destName, it.lat, it.lon) }) }
+    val isTpl = draft.template
+    val te = draft.tplEdit
+    var days by remember { mutableStateOf(te?.days ?: emptySet()) }
+    var dest by remember { mutableStateOf(draft.editOf?.let { Dest(it.destName, it.lat, it.lon) } ?: te?.let { Dest(it.destName, it.lat, it.lon) }) }
     var destText by remember { mutableStateOf(draft.destText) }
     // where the trip starts: null = where I am now
-    var origin by remember { mutableStateOf(draft.editOf?.takeIf { it.fromName != "מיקום נוכחי" && it.fromLat != 0.0 }?.let { Dest(it.fromName, it.fromLat, it.fromLon) }) }
+    var origin by remember { mutableStateOf(draft.editOf?.takeIf { it.fromName != "מיקום נוכחי" && it.fromLat != 0.0 }?.let { Dest(it.fromName, it.fromLat, it.fromLon) }
+        ?: te?.let { Dest(it.fromName, it.fromLat, it.fromLon) } ?: if (isTpl) dests.firstOrNull { it.name == "הבית" } else null) }
     var originText by remember { mutableStateOf("") }
     // arrival
     val initial = Calendar.getInstance().apply {
         timeInMillis = if (draft.arriveAt > 0) draft.arriveAt else System.currentTimeMillis() + 3600_000L
         if (draft.arriveAt == 0L) { set(Calendar.MINUTE, (get(Calendar.MINUTE) / 15) * 15) }
+        if (te != null) { set(Calendar.HOUR_OF_DAY, te.hour); set(Calendar.MINUTE, te.minute) }
     }
     var dayOffset by remember { mutableIntStateOf(((startOfDay(initial.timeInMillis) - startOfDay(System.currentTimeMillis())) / 86_400_000L).toInt().coerceIn(0, 6)) }
     var hh by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("%02d".format(initial.get(Calendar.HOUR_OF_DAY)))) }
     var mm by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("%02d".format(initial.get(Calendar.MINUTE)))) }
-    var buffer by remember { mutableIntStateOf(draft.editOf?.bufferMin ?: 10) }
-    var remind by remember { mutableStateOf(draft.editOf?.remind ?: true) }
-    var before by remember { mutableIntStateOf(draft.editOf?.remindBefore ?: 5) }
+    var buffer by remember { mutableIntStateOf(draft.editOf?.bufferMin ?: te?.bufferMin ?: 10) }
+    var remind by remember { mutableStateOf(draft.editOf?.remind ?: te?.remind ?: true) }
+    var before by remember { mutableIntStateOf(draft.editOf?.remindBefore ?: te?.remindBefore ?: 5) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<LeavePlan?>(null) }
@@ -435,15 +544,32 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
         }
     }
 
+    /** fixed trip: find both places, then save it */
+    fun saveTemplate() {
+        error = null; busy = true
+        fun place(d: Dest?, text: String, cb: (String, Double, Double) -> Unit) {
+            if (d != null && d.lat != 0.0) cb(d.name, d.lat, d.lon)
+            else { val a = d?.address ?: text.trim(); geocode(ctx, a) { la, lo -> if (la == null || lo == null) { busy = false; error = "הכתובת \"$a\" לא נמצאה" } else cb(d?.name ?: a, la, lo) } }
+        }
+        place(origin, originText) { fn, fla, flo ->
+            place(dest, destText) { dn, la, lo ->
+                busy = false
+                Leave.putTemplate(ctx, LeaveTemplate(te?.id ?: System.currentTimeMillis(), days, dn, la, lo, fn, fla, flo,
+                    (hh.text.toIntOrNull() ?: 0).coerceIn(0, 23), (mm.text.toIntOrNull() ?: 0).coerceIn(0, 59), buffer, remind, before))
+                close()
+            }
+        }
+    }
+
     AlertDialog(
         onDismissRequest = { if (!busy) close() },
         containerColor = CardBg,
-        title = { Text("⏰ מתי לצאת", color = TextMain) },
+        title = { Text(if (isTpl) "🔁 נסיעה קבועה" else "⏰ מתי לצאת", color = TextMain) },
         text = {
             Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("יוצאים מ…", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(origin == null && originText.isBlank(), { origin = null; originText = ""; result = null }, label = { Text("📍 מיקום נוכחי") })
+                    if (!isTpl) FilterChip(origin == null && originText.isBlank(), { origin = null; originText = ""; result = null }, label = { Text("📍 מיקום נוכחי") })
                     dests.forEach { d -> FilterChip(origin == d, { origin = if (origin == d) null else d; originText = ""; result = null }, label = { Text(d.name) }) }
                 }
                 OutlinedTextField(if (origin != null) "" else originText, { originText = it; origin = null; result = null },
@@ -456,8 +582,14 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
                 OutlinedTextField(if (dest != null) "" else destText, { destText = it; dest = null; result = null },
                     label = { Text("או כתובת (רחוב, מספר, עיר)") }, singleLine = true, enabled = dest == null, modifier = Modifier.fillMaxWidth())
 
-                Text("שעת הגעה", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(if (isTpl) "באילו ימים, ושעת הגעה" else "שעת הגעה", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                if (isTpl) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳").forEachIndexed { i, n ->
+                        val dw = Calendar.SUNDAY + i
+                        FilterChip(dw in days, { days = if (dw in days) days - dw else days + dw }, label = { Text(n) })
+                    }
+                }
+                if (!isTpl) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     (0..6).forEach { d ->
                         val label = when (d) { 0 -> "היום"; 1 -> "מחר"; else -> SimpleDateFormat("EEE d.M", Locale("he", "IL"))
                             .format(Date(System.currentTimeMillis() + d * 86_400_000L)) }
@@ -521,8 +653,10 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
                         runCatching { ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}"))) }
                     })
 
-                Button(onClick = { calculate() }, enabled = !busy && (dest != null || destText.isNotBlank()),
+                if (!isTpl) Button(onClick = { calculate() }, enabled = !busy && (dest != null || destText.isNotBlank()),
                     modifier = Modifier.fillMaxWidth()) { Text("חשב מתי לצאת") }
+                if (isTpl) Text("בכל יום שבחרת הנסיעה נוצרת לבד, עם חישוב זמן היציאה ותזכורת. ביום שהלו״ז משתנה אפשר לשנות או למחוק רק את הנסיעה של אותו יום.",
+                    color = TextDim, fontSize = 13.sp)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = Red, fontSize = 14.sp) }
                 note?.let { Text(it, color = Orange, fontSize = 13.sp) }
@@ -542,7 +676,9 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
             }
         },
         confirmButton = {
-            Button(enabled = result != null && !busy, onClick = { result?.let { draft.editOf?.let { old -> Leave.remove(ctx, old.id) }; Leave.put(ctx, it) }; close() }) { Text("שמור") }
+            if (isTpl) Button(enabled = !busy && days.isNotEmpty() && (dest != null || destText.isNotBlank()) && (origin != null || originText.isNotBlank()),
+                onClick = { saveTemplate() }) { Text("שמור") }
+            else Button(enabled = result != null && !busy, onClick = { result?.let { draft.editOf?.let { old -> Leave.remove(ctx, old.id) }; Leave.put(ctx, it) }; close() }) { Text("שמור") }
         },
         dismissButton = { TextButton(onClick = close, enabled = !busy) { Text("ביטול") } },
     )
@@ -589,7 +725,7 @@ class LeaveWidget : android.appwidget.AppWidgetProvider() {
     }
 
     override fun onUpdate(ctx: Context, mgr: android.appwidget.AppWidgetManager, ids: IntArray) {
-        Leave.load(ctx)
+        Leave.load(ctx); Leave.fillWeek(ctx)
         val now = System.currentTimeMillis()
         val next = Leave.plans.filter { it.arriveAt > now }.minByOrNull { it.departAt }
         val dayTxt = next?.let { p ->

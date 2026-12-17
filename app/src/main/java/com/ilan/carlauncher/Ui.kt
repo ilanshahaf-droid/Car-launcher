@@ -1105,6 +1105,26 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             }
             ToggleRow("כפתור \"תכנן בוויז\" (ההערכה של וויז, בתוך וויז)", w) { w = it; p.leaveWaze = it }
             if (!g) Text("ללא גוגל: זמן היציאה והתזכורת לפי ההערכה הפנימית", color = TextDim, fontSize = 13.sp)
+
+            // fixed (default) trips by weekday
+            Spacer(Modifier.height(8.dp))
+            Text("נסיעות קבועות", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("נסיעה שחוזרת כל שבוע נוצרת לבד בכל יום שבחרת. כשהלו״ז משתנה: משנים או מוחקים רק את הנסיעה של אותו יום, מכרטיס \"מתי לצאת\" או מהווידג'ט.",
+                color = TextDim, fontSize = 13.sp)
+            val dn = listOf("א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳")
+            Leave.templates.forEach { t ->
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(14.dp)).background(CardBg2).padding(start = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                        Text("🔁 ${t.destName}", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(t.days.sorted().joinToString(" ") { dn[it - 1] } + " · הגעה ${"%02d:%02d".format(t.hour, t.minute)} · מ${t.fromName}",
+                            color = TextDim, fontSize = 13.sp, maxLines = 1)
+                    }
+                    IconButton(onClick = { act.leaveDraft = LeaveDraft(template = true, tplEdit = t) }) { Icon(Icons.Filled.Edit, "עריכה", tint = Accent) }
+                    IconButton(onClick = { Leave.removeTemplate(act, t.id) }) { Icon(Icons.Filled.Delete, "מחק", tint = Red) }
+                }
+            }
+            TextButton(onClick = { act.leaveDraft = LeaveDraft(template = true) }) { Text("＋ נסיעה קבועה", color = Accent, fontSize = 15.sp) }
         }
 
         CarCard(title = "כללי") {
@@ -1113,7 +1133,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.42", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.43", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

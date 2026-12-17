@@ -189,7 +189,7 @@ class MainActivity : ComponentActivity() {
         Look.load(this)
         Parking.load(this)
         Radio.load(this)
-        Leave.load(this)
+        Leave.load(this); Leave.fillWeek(this)
         radioMode = prefs.radioMode; musicSource = prefs.musicSource
         FavApps.load(this); FavApps.loadSplit(this)
         NotifListener.preferredPkg = musicPkg(prefs.musicCard)
