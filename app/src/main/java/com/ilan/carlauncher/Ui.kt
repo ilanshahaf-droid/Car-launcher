@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -994,11 +995,47 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
         }.getOrNull() ?: emptyList()
     }
 
+    // settings are grouped into topics: a list of topics, and each opens its own page
+    var cat by rememberSaveable { mutableStateOf<String?>(null) }
+    androidx.activity.compose.BackHandler(enabled = cat != null) { cat = null }
+    val permsOk = remember(tick) {
+        NotifListener.isEnabled(ctx) && Settings.canDrawOverlays(ctx) && ctx.hasPerm(android.Manifest.permission.READ_CALENDAR) &&
+            ctx.hasPerm(android.Manifest.permission.CALL_PHONE) && btOk && ctx.hasPerm(android.Manifest.permission.READ_CONTACTS)
+    }
+    data class Topic(val key: String, val icon: String, val title: String, val sub: String)
+    val topics = listOf(
+        Topic("perm", "🔐", "הרשאות", if (permsOk) "הכול מאושר" else "חסרות הרשאות – הקש לאישור"),
+        Topic("car", "🔵", "רכב ובלוטות'", "אילו מכשירים מפעילים את מצב נהיגה, פתיחה וסגירה אוטומטית"),
+        Topic("nav", "🧭", "ניווט וכתובות", "בית, עבודה, וויז / גוגל מפות, מסך מפוצל"),
+        Topic("leave", "⏰", "מתי לצאת", "נסיעות קבועות, נסיעות מהיומן, הערכת גוגל ווויז"),
+        Topic("music", "🎵", "מוזיקה ורדיו", "אפליקציית מוזיקה, תחנות רדיו"),
+        Topic("gates", "🚧", "שערים", "פלגייט ליד שערים, רשימת השערים"),
+        Topic("fav", "⭐", "אנשי קשר מועדפים", "מי מופיע במועדפים ובאיזה סדר"),
+        Topic("general", "🔔", "הקראה, מזג אוויר ומסך", "הקראת הודעות, התרעת מזג אוויר, מסך דולק"),
+    )
+    @Composable fun TopicRow(icon: String, title: String, sub: String, warn: Boolean = false, onClick: () -> Unit) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(CardBg).clickable(onClick = onClick).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(icon, fontSize = 26.sp); Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(sub, color = if (warn) Red else TextDim, fontSize = 13.sp)
+            }
+            Icon(Icons.Filled.KeyboardArrowLeft, null, tint = TextDim)
+        }
+    }
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = back) { Icon(Icons.Filled.ArrowBack, null, tint = TextMain) }
-            Text("הגדרות", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+            IconButton(onClick = { if (cat != null) cat = null else back() }) { Icon(Icons.Filled.ArrowBack, null, tint = TextMain) }
+            val t = topics.firstOrNull { it.key == cat }
+            Text(if (t != null) "${t.icon} ${t.title}" else "הגדרות", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
         }
+
+        if (cat == null) {
+            topics.forEach { t -> TopicRow(t.icon, t.title, t.sub, warn = t.key == "perm" && !permsOk) { cat = t.key } }
+        }
+        if (cat == null)
 
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(CardBg).clickable { openLayout() }.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -1010,7 +1047,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             Icon(Icons.Filled.KeyboardArrowLeft, null, tint = TextDim)
         }
 
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(CardBg).clickable { openCar() }.padding(16.dp),
+        if (cat == null || cat == "car") Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(CardBg).clickable { openCar() }.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text("🚗", fontSize = 26.sp); Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -1020,7 +1057,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             Icon(Icons.Filled.KeyboardArrowLeft, null, tint = TextDim)
         }
 
-        CarCard(title = "הרשאות") {
+        if (cat == "perm") CarCard(title = "הרשאות") {
             PermRow("גישה להתראות (הודעות + מוזיקה)", remember(tick) { NotifListener.isEnabled(ctx) }) { act.openNotificationAccess() }
             PermRow("פתיחה אוטומטית (הצגה מעל אפליקציות)", remember(tick) { Settings.canDrawOverlays(ctx) }) { act.openOverlaySetting() }
             PermRow("יומן, שיחות, בלוטות', התראות", remember(tick) {
@@ -1031,7 +1068,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             }
         }
 
-        CarCard(title = "מכשירי בלוטות' שמפעילים את מצב נהיגה") {
+        if (cat == "car") CarCard(title = "מכשירי בלוטות' שמפעילים את מצב נהיגה") {
             if (!btOk) Text("אשר הרשאת בלוטות' כדי לבחור רכב", color = TextDim, modifier = Modifier.clickable { act.requestRuntimePerms() })
             else if (bonded.isEmpty()) Text("אין מכשירי בלוטות' מצומדים", color = TextDim)
             if (btOk && bonded.isNotEmpty()) Text("אפשר לסמן כמה מכשירים – מצב נהיגה ייפתח בחיבור לכל אחד מהם",
@@ -1051,7 +1088,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("סגור כשמתנתקים מהרכב", closeDisc) { closeDisc = it; p.closeOnDisconnect = it }
         }
 
-        CarCard(title = "ניווט") {
+        if (cat == "nav") CarCard(title = "ניווט") {
             OutlinedTextField(home, { home = it; p.homeAddress = it }, label = { Text("כתובת הבית") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(work, { work = it; p.workAddress = it }, label = { Text("כתובת העבודה") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -1066,7 +1103,7 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             ToggleRow("פתח את הניווט במסך מפוצל (מפה + מצב נהיגה)", split) { split = it; p.splitNav = it }
         }
 
-        CarCard(title = "מועדפים") {
+        if (cat == "fav") CarCard(title = "מועדפים") {
             var fromC by remember { mutableStateOf(p.favFromContacts) }
             ToggleRow("מועדפים מ\"אנשי הקשר שלי\" (אנשי קשר עם כוכב, באותו סדר)", fromC) { fromC = it; p.favFromContacts = it; act.reloadFavorites() }
             if (act.favFromContacts) Text("הוספה והסרה: בכוכב באנשי הקשר שלי", color = TextDim, fontSize = 13.sp)
@@ -1085,11 +1122,11 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             TextButton(onClick = { act.addFavorite() }) { Text("+ הוסף איש קשר", fontSize = 16.sp) }
         }
 
-        MusicSettingsCard(act)
+        if (cat == "music") MusicSettingsCard(act)
 
-        GatesCard(act)
+        if (cat == "gates") GatesCard(act)
 
-        CarCard(title = "מתי לצאת") {
+        if (cat == "leave") CarCard(title = "מתי לצאת") {
             var g by remember { mutableStateOf(p.leaveGoogle) }
             var w by remember { mutableStateOf(p.leaveWaze) }
             var key by remember { mutableStateOf(p.googleKey) }
@@ -1161,13 +1198,13 @@ fun SettingsScreen(act: MainActivity, openLayout: () -> Unit, openCar: () -> Uni
             }
         }
 
-        CarCard(title = "כללי") {
+        if (cat == "general") CarCard(title = "כללי") {
             ToggleRow("הקרא הודעות חדשות בקול (לא בזמן שיחה או מוזיקה)", readAloud) { readAloud = it; p.readAloud = it }
             var wx by remember { mutableStateOf(Weather.enabled(act)) }
             ToggleRow("התרעת מזג אוויר בתחילת נסיעה (גשם כבד / שרב)", wx) { wx = it; Weather.setEnabled(act, it) }
             ToggleRow("השאר את המסך דולק", screenOn) { screenOn = it; p.keepScreenOn = it; act.applyScreenOn() }
         }
-        Text("מצב נהיגה · גרסה 1.44", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("מצב נהיגה · גרסה 1.45", color = TextDim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
