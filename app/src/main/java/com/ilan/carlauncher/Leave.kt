@@ -621,6 +621,13 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
         set(Calendar.HOUR_OF_DAY, (hh.text.toIntOrNull() ?: 0).coerceIn(0, 23)); set(Calendar.MINUTE, (mm.text.toIntOrNull() ?: 0).coerceIn(0, 59))
     }.timeInMillis
 
+    var saveAfter by remember { mutableStateOf(false) }
+    fun saveTrip() { result?.let { draft.editOf?.let { old -> Leave.remove(ctx, old.id) }; Leave.put(ctx, it) }; close() }
+    LaunchedEffect(result, error) {
+        if (saveAfter && result != null) { saveAfter = false; saveTrip() }
+        if (error != null) saveAfter = false
+    }
+
     fun calculate() {
         error = null; result = null; note = null; busy = true
         val arrive = arriveAt()
@@ -705,15 +712,18 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
                     if (!isTpl) FilterChip(origin == null && originText.isBlank(), { origin = null; originText = ""; result = null }, label = { Text("📍 מיקום נוכחי") })
                     dests.forEach { d -> FilterChip(origin == d, { origin = if (origin == d) null else d; originText = ""; result = null }, label = { Text(d.name) }) }
                 }
-                OutlinedTextField(if (origin != null) "" else originText, { originText = it; origin = null; result = null },
-                    label = { Text("או כתובת מוצא") }, singleLine = true, enabled = origin == null, modifier = Modifier.fillMaxWidth())
+                // a place that isn't one of the chips (e.g. when changing a trip) shows here, and can be typed over
+                val customOrigin = origin?.takeIf { o -> dests.none { it == o } }
+                OutlinedTextField(customOrigin?.name ?: if (origin != null) "" else originText, { originText = it; origin = null; result = null },
+                    label = { Text("או כתובת מוצא") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
                 Text("יעד", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 if (dests.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     dests.forEach { d -> FilterChip(dest == d, { dest = if (dest == d) null else d; result = null }, label = { Text(d.name) }) }
                 }
-                OutlinedTextField(if (dest != null) "" else destText, { destText = it; dest = null; result = null },
-                    label = { Text("או כתובת (רחוב, מספר, עיר)") }, singleLine = true, enabled = dest == null, modifier = Modifier.fillMaxWidth())
+                val customDest = dest?.takeIf { d -> dests.none { it == d } }
+                OutlinedTextField(customDest?.name ?: if (dest != null) "" else destText, { destText = it; dest = null; result = null },
+                    label = { Text("או כתובת (רחוב, מספר, עיר)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
                 Text(if (isTpl) "באילו ימים, ושעת הגעה" else "שעת הגעה", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 if (isTpl) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -856,7 +866,10 @@ fun LeavePlannerDialog(draft: LeaveDraft, onClose: () -> Unit) {
         confirmButton = {
             if (isTpl) Button(enabled = !busy && days.isNotEmpty() && (dest != null || destText.isNotBlank()) && (origin != null || originText.isNotBlank()),
                 onClick = { saveTemplate() }) { Text("שמור") }
-            else Button(enabled = result != null && !busy, onClick = { result?.let { draft.editOf?.let { old -> Leave.remove(ctx, old.id) }; Leave.put(ctx, it) }; close() }) { Text("שמור") }
+            // "שמור" also works before "חשב": it calculates first, then saves
+            else Button(enabled = !busy && (result != null || dest != null || destText.isNotBlank()), onClick = {
+                if (result != null) saveTrip() else { saveAfter = true; calculate() }
+            }) { Text("שמור") }
         },
         dismissButton = { TextButton(onClick = close, enabled = !busy) { Text("ביטול") } },
     )
