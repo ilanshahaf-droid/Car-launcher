@@ -12,17 +12,21 @@ android {
         applicationId = "com.ilan.carlauncher"
         minSdk = 26
         targetSdk = 34
-        versionCode = 63
-        versionName = "1.47.1"
+        versionCode = 64
+        versionName = "1.48.0"
     }
 
     // Fixed keystore so every CI build has the same signature (updates install over the old version)
     signingConfigs {
         getByName("debug") {
-            storeFile = file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+            // private signing key, given by the CI from GitHub secrets (never stored in the repository).
+            // Without it (local builds) Android's own per-computer debug key is used.
+            System.getenv("ILAN_KEYSTORE")?.let { ks ->
+                storeFile = file(ks)
+                storePassword = System.getenv("ILAN_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ILAN_KEY_ALIAS") ?: "ilanapps"
+                keyPassword = System.getenv("ILAN_KEYSTORE_PASSWORD")
+            }
         }
     }
 

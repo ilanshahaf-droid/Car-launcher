@@ -17,12 +17,30 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
+      - name: Private signing key (from GitHub secrets — the build stops if it is missing)
+        env:
+          KS_B64: ${{ secrets.ILAN_KEYSTORE_B64 }}
+          KS_PW: ${{ secrets.ILAN_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KS_B64" ] || [ -z "$KS_PW" ]; then echo "::error::Signing key secrets ILAN_KEYSTORE_B64 / ILAN_KEYSTORE_PASSWORD are missing"; exit 1; fi
+          echo "$KS_B64" | tr -d ' \n\r' | base64 -d > "$RUNNER_TEMP/ilan-apps.p12"
+          echo "ILAN_KEYSTORE=$RUNNER_TEMP/ilan-apps.p12" >> "$GITHUB_ENV"
+          echo "ILAN_KEYSTORE_PASSWORD=$KS_PW" >> "$GITHUB_ENV"
+          echo "ILAN_KEY_ALIAS=ilanapps" >> "$GITHUB_ENV"
       - name: Build phone app
         run: gradle :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: car-launcher-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Verify every APK is signed with the private key
+        run: |
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          for f in $(find . -path "*/build/outputs/apk/*" -name "*.apk"); do
+            fp=$("$APKSIGNER" verify --print-certs "$f" | grep -m1 "certificate SHA-256 digest" | awk '{print $NF}')
+            echo "$f -> $fp"
+            if [ "$fp" != "dbc1fe549971e0b4c1fcd67480b84b7d7a68e1b1a9a6fe053ae69ca1d791e0cd" ]; then echo "::error::$f is not signed with the private key"; exit 1; fi
+          done
       - name: Publish APK to the 'latest' release (fixed download link)
         env:
           GH_TOKEN: ${{ github.token }}
