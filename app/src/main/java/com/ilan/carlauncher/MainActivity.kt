@@ -115,7 +115,8 @@ class MainActivity : ComponentActivity() {
     private val exportFile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@registerForActivityResult
         val ok = runCatching {
-            contentResolver.openOutputStream(uri, "wt")!!.use { it.write(CarStore.toJson().toString(2).toByteArray(Charsets.UTF_8)) }
+            val root = CarStore.toJson().also { SettingsBackup.addTo(this, it) }   // trip log + all settings
+            contentResolver.openOutputStream(uri, "wt")!!.use { it.write(root.toString(2).toByteArray(Charsets.UTF_8)) }
         }.isSuccess
         Toast.makeText(this, if (ok) "הגיבוי נשמר ✓" else "שמירת הגיבוי נכשלה", Toast.LENGTH_SHORT).show()
     }
@@ -125,13 +126,22 @@ class MainActivity : ComponentActivity() {
         val msg = runCatching {
             val text = contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
             val o = org.json.JSONObject(text)
-            if (!o.has("trips") && !o.has("items")) error("bad")
-            CarStore.applyJson(o)
-            CarStore.save(this)
-            "השחזור הושלם ✓ (${CarStore.trips.size} נסיעות)"
+            if (!o.has("trips") && !o.has("items") && !SettingsBackup.has(o)) error("bad")
+            if (o.has("trips") || o.has("items")) { CarStore.applyJson(o); CarStore.save(this) }
+            if (SettingsBackup.has(o)) { SettingsBackup.restore(this, o); restartAfterRestore = true }
+            "השחזור הושלם ✓ (${CarStore.trips.size} נסיעות" + (if (restartAfterRestore) ", וכל ההגדרות) – האפליקציה נפתחת מחדש" else ")")
         }.getOrElse { "הקובץ לא נראה כמו גיבוי של מצב נהיגה" }
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+        if (restartAfterRestore) {
+            // reopen so every screen reads the restored settings
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                android.os.Process.killProcess(android.os.Process.myPid())
+            }, 1500)
+        }
     }
+
+    private var restartAfterRestore = false
 
     fun backupToFile() = runCatching {
         exportFile.launch("מצב-נהיגה-גיבוי-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()) + ".json")

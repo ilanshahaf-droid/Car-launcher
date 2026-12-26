@@ -640,7 +640,7 @@ private fun BackupTab(act: MainActivity) {
     }
 
     CarCard(title = "גיבוי לקובץ") {
-        Text("קובץ אחד עם כל הנסיעות, המקומות, המועדים והתדלוקים. אפשר לשמור אותו בטלפון, ב-Drive או לשלוח לעצמך.",
+        Text("קובץ אחד עם כל הנסיעות, המקומות, המועדים והתדלוקים, וגם כל ההגדרות: סידור המסך, המראה, האפליקציות המועדפות, השערים, תחנות הרדיו ותמונותיהן, היציאה מהבית, החנייה ומזג האוויר. החיבור לענן לא נשמר – אחרי שחזור מתחברים שוב.",
             color = TextDim, fontSize = 13.sp)
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
